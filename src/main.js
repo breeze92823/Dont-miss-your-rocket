@@ -879,8 +879,7 @@ function tick(dt, draw = true) {
     stepDist += moved
     const stride = 0.55 + owner.speed * 0.11
     if (stepDist > stride && owner.speed > 0.8) {
-      stepDist = 0
-      sfx('step', { vol: (indoor > 0.5 ? 0.3 : 0.22) * Math.min(1, owner.speed / 5 + 0.4) })
+      stepDist = 0 // footstep noise removed (it sounded like wind while moving)
     }
   }
   if (animIn.grounded && !wasGrounded && blend >= 0) {
