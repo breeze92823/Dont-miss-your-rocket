@@ -2,6 +2,21 @@
 const O = 'stroke="#14213d" stroke-width="3" stroke-linejoin="round"'
 
 export const ICON = {
+  // Claim! (Free Gifts): a red present with a gold ribbon.
+  gift: `<svg viewBox="0 0 64 64"><defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a6e"/><stop offset="1" stop-color="#d4183a"/></linearGradient></defs>
+    <rect x="8" y="26" width="48" height="32" rx="5" fill="url(#gf)" ${O}/><rect x="5" y="18" width="54" height="12" rx="4" fill="#ff7a8a" ${O}/>
+    <rect x="27" y="18" width="10" height="40" fill="#ffd23d" ${O}/><path d="M32 18c-6-10-18-12-18-4 0 5 10 5 18 4zM32 18c6-10 18-12 18-4 0 5-10 5-18 4z" fill="#ffd23d" ${O}/></svg>`,
+  // Awards: a rosette with ribbons.
+  award: `<svg viewBox="0 0 64 64"><path d="M20 38l-8 22 10-4 6 8 6-20zM44 38l8 22-10-4-6 8-6-20z" fill="#e8344e" ${O}/>
+    <circle cx="32" cy="28" r="22" fill="#ff8a2a" ${O}/><circle cx="32" cy="28" r="15" fill="#ffb347" stroke="#c85a0a" stroke-width="2.5"/>
+    <path d="M32 17l3.4 7 7.6 1-5.5 5.3 1.3 7.6L32 34.3 25.2 38l1.3-7.6L21 25l7.6-1z" fill="#ffe14d" stroke="#c85a0a" stroke-width="2"/></svg>`,
+  // Reset Avatar: a white curved arrow.
+  reset: `<svg viewBox="0 0 64 64"><path d="M14 30a18 18 0 1 1 6 16" fill="none" stroke="#14213d" stroke-width="12" stroke-linecap="round"/><path d="M14 30a18 18 0 1 1 6 16" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M4 22l10 12 12-10z" fill="#fff" ${O}/></svg>`,
+  // Skip To End: a glossy double play arrow.
+  skipEnd: `<svg viewBox="0 0 64 64"><path d="M8 10l26 22L8 54z" fill="#dff4ff" ${O}/><path d="M28 10l26 22-26 22z" fill="#8fd6ff" ${O}/></svg>`,
+  // Sabotage: a banana peel.
+  banana: `<svg viewBox="0 0 64 64"><path d="M12 44c10 10 34 8 42-14-10 10-28 14-42 14z" fill="#ffe14d" ${O}/><path d="M30 48l-8 10M38 46l6 10M24 44l-14 6" stroke="#ffe14d" stroke-width="7" stroke-linecap="round"/><path d="M30 48l-8 10M38 46l6 10M24 44l-14 6" stroke="#14213d" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`,
+  pass: `<svg viewBox="0 0 64 64"><rect x="6" y="14" width="52" height="36" rx="6" fill="#fff" ${O}/><rect x="6" y="14" width="52" height="11" rx="5" fill="#ff4b6e" ${O}/><path d="M42 30l8 6-8 6" fill="none" stroke="#14213d" stroke-width="3"/><rect x="12" y="32" width="22" height="4" rx="2" fill="#9aa6c4"/><rect x="12" y="40" width="16" height="4" rx="2" fill="#9aa6c4"/></svg>`,
   rewards: `<svg viewBox="0 0 64 64"><defs><linearGradient id="cr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b7a"/><stop offset="1" stop-color="#e3263c"/></linearGradient></defs>
     <rect x="8" y="12" width="48" height="44" rx="9" fill="#fff" ${O}/><path d="M8 21a9 9 0 0 1 9-9h30a9 9 0 0 1 9 9v6H8z" fill="url(#cr)" ${O}/>
     <rect x="18" y="6" width="6" height="12" rx="3" fill="#cfd6e4" ${O}/><rect x="40" y="6" width="6" height="12" rx="3" fill="#cfd6e4" ${O}/>

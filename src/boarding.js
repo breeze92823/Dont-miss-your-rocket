@@ -33,15 +33,16 @@ export const inGateHall = (x, z) => inRect(x, z, HL.x0, HL.x1, HL.zS, HL.zN)
 export const inLounge = (x, z) => inRect(x, z, LG.x0, LG.x1, LG.zS, LG.zN)
 
 // remote (remote.js): real passengers take places in the boarding line and hold the scanner.
-export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue, security, fx, onBoarded, remote = null }) {
+export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue, security, fx, onBoarded, remote = null, site = null, onReady = null }) {
   const LINE = makePath(G.linePath)
   const slotS = (i) => LINE.total - i * QUEUE.spacing
   const tmp = {}
   const v = new Vector3()
   const bx = G.boardX
   const RO = G.rotunda
-  const PX = G.plane.x
-  const PZ = G.plane.z
+  // The rocket on its pad north of the gate (spaceport/launchSite.js) replaces the plane.
+  const PX = site?.pad.x ?? G.plane.x
+  const PZ = site?.pad.z ?? G.plane.z
   const st = { mode: 'off', wait: G.waitTime, entry: null, leaveHeld: 0, route: null, t: 0, cut: null, prevFrozen: false, loungeT: 0, bounceT: 0, offered: false, aside: false, said: '' }
   const line = []
   const walkers = []
@@ -250,14 +251,19 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
   // --- HUD while waiting ---------------------------------------------------------------------------------
   function skipTime() {
     if (st.mode !== 'wait') return
-    hud.confirm('Skip Time', PRICES.skipTime, () => {
+    const go = () => {
       st.wait = 0
-      hud.toast('Your plane is on its way in!')
-    }, 'Skip the wait: your plane pulls up to the gate right now.')
+      hud.toast('Your rocket is fuelled and ready!')
+    }
+    if (store.data.freeSkips > 0) {
+      store.set('freeSkips', store.data.freeSkips - 1)
+      hud.refreshSkips?.()
+      return go()
+    }
+    hud.confirm('Skip', PRICES.skipWait, go, 'Skip the wait: boarding opens right now.')
   }
   function waitHud() {
-    hud.planeTimer(clock(st.wait))
-    hud.action({ label: `Plane arriving in ${clock(st.wait)}`, text: 'Skip Time', color: 'blue', price: PRICES.skipTime, onTap: skipTime })
+    hud.action({ label: `Until Boarding ${clock(st.wait)}`, text: 'Skip', color: 'gold', price: store.data.freeSkips > 0 ? 0 : PRICES.skipWait, onTap: skipTime })
   }
   function clearHud() {
     hud.planeTimer(null)
@@ -272,106 +278,84 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
   const q = new Quaternion()
   function startArrival() {
     st.mode = 'arrive'
-    st.cut = { t: 0, said: 0 }
+    st.cut = { t: 0, said: 0, vent: 0 }
     clearHud()
-    if (seating.active) {
-      // stay seated: the cutscene doesn't move you
-    }
     st.prevFrozen = player.frozen
     player.frozen = true
     player.auto = null
-    gates.jet.root.visible = true
-    gates.jet.root.position.set(PX + 110, Y + G.plane.y, PZ)
-    jetSound ??= turbineLoop()
     hud.setMode('cutscene')
     hud.cine.bars(true)
     hud.cine.skip(true)
     hud.cine.onSkip(() => endArrival())
     sfx('whoosh', { vol: 0.25, dur: 0.8 })
   }
+  // The rocket is fuelled on its pad: steam vents, tower lights, then boarding opens.
   function updateArrival(dt) {
     const c = st.cut
     c.t += dt
-    const T = 9.5
-    const u = Math.min(1, c.t / T)
-    const x = PX + 110 * (1 - u) * (1 - u)
-    const J = gates.jet.root
-    J.position.x = x
-    J.position.y = Y + G.plane.y + (u >= 1 ? Math.sin(Math.min(1.2, c.t - T) * 9) * 0.04 * Math.max(0, 1 - (c.t - T)) : 0)
-    const rpm = u < 1 ? 0.42 : Math.max(0.04, 0.42 - (c.t - T) * 0.35)
-    gates.jet.update(dt, rpm, true)
-    if (jetSound && camRef) {
-      const d = camRef.position.distanceTo(J.position)
-      jetSound.set(Math.min(0.55, 34 / (d + 20)) * (c.t < 5 ? 0.45 : 1), rpm)
+    c.vent -= dt
+    if (c.vent <= 0) {
+      c.vent = 0.25
+      for (let i = 0; i < 3; i++) fx.puff(PX + (Math.random() - 0.5) * 6, Y + 3 + Math.random() * 6, PZ + (Math.random() - 0.5) * 6, { count: 2, size: 2.5, grow: 4, color: '#ffffff', up: 2, spread: 2, speed: 2, life: 2.4, alpha: 0.55 })
     }
-    if (u >= 1 && c.said < 1) {
+    if (c.t > 0.4 && c.said < 1) {
       c.said = 1
-      sfx('brake', { vol: 0.35 })
+      sfx('steam', { vol: 0.3 })
     }
-    if (c.t > 5.6 && c.said < 2) {
+    if (c.t > 3.2 && c.said < 2) {
       c.said = 2
-      hud.cine.subtitle('Your plane is here!')
-      sfx('chime')
+      hud.cine.subtitle('Fuelling complete!')
+      sfx('steam', { vol: 0.4 })
+      fx.puff(PX, Y + 4, PZ, { count: 30, size: 3, grow: 6, spread: 6, color: '#ffffff', up: 3, speed: 4, life: 2.8, alpha: 0.6 })
     }
-    if (c.t > T + 0.8 && c.said < 3) {
+    if (c.t > 6.2 && c.said < 3) {
       c.said = 3
-      sfx('gear', { vol: 0.4 })
+      hud.cine.subtitle('Your rocket is ready for boarding!')
+      sfx('chime')
+      fx.sparkle(PX, Y + 30, PZ, { count: 40, color: '#ffd23d', speed: 6, up: 4 })
     }
-    // the jet bridge swings over and docks
-    if (c.t > 9.9) {
-      const k = 1 - Math.min(1, (c.t - 9.9) / 2.6)
-      gates.setBridge(k)
-      if (c.said < 4) {
-        c.said = 4
-        sfx('belt', { vol: 0.35 })
-      }
-      if (k <= 0 && c.said < 5) {
-        c.said = 5
-        sfx('pneumatic', { vol: 0.35 })
-      }
-    }
-    if (c.t > 13.4) endArrival()
+    if (c.t > 9.6) endArrival()
   }
   function arrivalCam(camera) {
     const c = st.cut
-    const J = gates.jet.root.position
-    if (c.t < 5) {
-      // from inside the gate, through the glass: the plane rolls in
-      camPos.set(150.9, Y + 2.3, HL.zN + 0.8)
-      camLook.set(J.x - 4, J.y + 0.4, J.z)
+    if (c.t < 3.2) {
+      // from the desert beside the walkway: the rocket on its pad
+      const k = ease(c.t / 3.2)
+      camPos.set(lerp(122, 128, k), Y + lerp(4, 7, k), lerp(-104, -112, k))
+      camLook.set(PX, Y + lerp(8, 26, k), PZ)
       camera.fov = 46
-    } else if (c.t < 9.9) {
-      // low on the apron by the wing as it brakes to a stop
-      const k = ease(Math.min(1, (c.t - 5) / 4.9))
-      camPos.set(lerp(PX - 6, PX - 11, k), lerp(Y + 2.0, Y + 2.8, k), lerp(PZ + 11.5, PZ + 14.5, k))
-      camLook.set(lerp(PX + 6, PX + 2, k), Y + 3.4, PZ)
-      camera.fov = 56
+    } else if (c.t < 6.2) {
+      // low by the pad, looking up the rocket as it vents
+      const k = ease((c.t - 3.2) / 3)
+      camPos.set(PX + lerp(16, 12, k), Y + 2.2, PZ + lerp(20, 16, k))
+      camLook.set(PX, Y + lerp(10, 34, k), PZ)
+      camera.fov = 58
     } else {
-      // high and wide: the jet bridge swings over to the door
-      const k = ease(Math.min(1, (c.t - 9.9) / 3.5))
-      camPos.set(lerp(160, 157, k), Y + 8.5, lerp(-63.5, -64.5, k))
-      camLook.set(147, Y + 2.2, -78)
+      // high and wide: walkway, pad and rocket
+      const k = ease(Math.min(1, (c.t - 6.2) / 3.4))
+      camPos.set(lerp(168, 162, k), Y + lerp(26, 30, k), lerp(-58, -66, k))
+      camLook.set(PX, Y + 14, PZ + 20)
       camera.fov = 52
     }
     camera.position.copy(camPos)
     camera.lookAt(camLook)
     camera.updateProjectionMatrix()
   }
-  function parkJet() {
-    gates.jet.root.visible = true
-    gates.jet.root.position.set(PX, Y + G.plane.y, PZ)
-    gates.setBridge(0)
-  }
+  function parkJet() {}
   function endArrival() {
     if (st.mode !== 'arrive') return
     st.cut = null
-    parkJet()
     hud.cine.subtitle(null)
     hud.cine.bars(false)
     hud.cine.skip(false)
     hud.setMode('play')
     player.frozen = seating.active ? true : st.prevFrozen && false
-    jetSound?.set(0.08, 0.05)
+    // Rocket game: boarding happens outside, on the fenced line to the pad (spaceport/journey.js).
+    if (onReady) {
+      st.mode = 'gone'
+      clearHud()
+      return onReady()
+    }
     openBoarding()
   }
   function openBoarding() {
@@ -548,13 +532,13 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
     }
     blink += dt
     const d = dest()
-    const head = `${d.flight.toLowerCase()}  |  ${d.name.toLowerCase()}  |  gate ${d.gate}`
+    const head = 'rocket 1  |  mystery planet  |  pad 1'
     const waiting = st.mode === 'off' || st.mode === 'wait'
     if (waiting) {
       const tleft = st.mode === 'off' ? G.waitTime : st.wait
-      gates.info.set(head, clock(tleft), 'until your plane arrives', false)
+      gates.info.set(head, clock(tleft), 'until boarding', false)
       gates.doorTimer.set('boarding opens in', clock(tleft))
-      gates.entranceTimer.set('plane arriving in', clock(tleft))
+      gates.entranceTimer.set('until boarding', clock(tleft))
     } else if (st.mode === 'arrive') {
       gates.info.set(head, 'arrived', 'boarding soon', true)
       gates.doorTimer.set('', '')
@@ -584,7 +568,7 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
       if (st.mode === 'off' || st.mode === 'gone') return null
       const pp = player.position
       const n = dest().gate
-      if (st.mode === 'wait') return { prompt: inGateArea(pp.x, pp.z) || inLounge(pp.x, pp.z) ? null : `Head to gate ${n}! →`, hint: null }
+      if (st.mode === 'wait') return { prompt: seating.active ? null : 'Grab a seat while the rocket fuels!', hint: null }
       if (st.mode === 'open') return { prompt: inGateHall(pp.x, pp.z) ? 'Walk to the queue!' : `Gate ${n} is boarding now!`, hint: null }
       return { prompt: null, hint: null }
     },
@@ -647,7 +631,6 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
       st.entry = null
       for (const e of line) if (e.npc) crowd.remove(e.npc)
       line.length = 0
-      gates.jet.root.visible = false
       gates.setBridge(1)
       gates.marker.visible = false
       gates.pad.visible = false
@@ -675,7 +658,6 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
       updateWalkers(dt)
       updateLounge(dt)
       gates.update(dt, t)
-      for (const nb of gates.neighbours) nb.update(dt, 0.02, true)
 
       // Clock: starts once you're through security.
       if (st.mode === 'off' && security.mode === 'cleared' && queue.mode === 'checked') {
@@ -684,7 +666,7 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
         // some of the people waiting are on your flight
         const pool = sitters.filter((e) => gates.seats.includes(e.seat)).sort(() => Math.random() - 0.5)
         pool.slice(0, G.sameFlight).forEach((e) => (e.same = true))
-        hud.toast(`Your flight leaves from gate ${dest().gate}. Find a seat!`)
+        hud.toast('Your rocket leaves from launch pad 1. Grab a seat while it fuels!')
       }
       if (st.mode === 'wait') {
         st.wait = Math.max(0, st.wait - dt)
@@ -692,9 +674,6 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
         if (st.wait <= 0) startArrival()
       } else if (st.mode === 'arrive') {
         updateArrival(dt)
-      } else if (gates.jet.root.visible) {
-        gates.jet.update(dt, 0.04, true)
-        if (jetSound && camRef) jetSound.set(Math.min(0.12, 12 / (camRef.position.distanceTo(gates.jet.root.position) + 30)), 0.06)
       }
 
       // Seated passengers' clocks: when theirs runs out they head off to their gate; newcomers sit down.
@@ -841,7 +820,7 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
           gates.flashScanner(1)
           sfx('scanOk', { vol: 0.4 })
           fx.sparkle(bx, Y + 1.3, G.scanZ, { count: 22, color: '#3dff6a', speed: 3, up: 2 })
-          if (agent) crowd.say(agent, pick(['Enjoy your flight!', 'Have a nice flight!', 'Welcome aboard!']), 2.4)
+          if (agent) crowd.say(agent, pick(['Enjoy the launch!', 'To the stars!', 'Welcome aboard, astronaut!']), 2.4)
         }
         if (st.t > 1.9) {
           st.scanned = false
@@ -860,16 +839,16 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
             st.t = 0
             player.auto = null
             player.frozen = true
-            hud.nowBoarding(true)
+            hud.nowBoarding(true, 'to the launch pad')
             sfx('pneumatic', { vol: 0.3 })
           }
         }
       } else if (st.mode === 'bridge') {
         st.t += dt
-        if (st.t > 1.3) {
+        if (st.t > 1.1) {
           st.mode = 'gone'
           clearHud()
-          hud.boardingPass(null)
+          hud.nowBoarding(false)
           player.frozen = false
           onBoarded?.()
         }

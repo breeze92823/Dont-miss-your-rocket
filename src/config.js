@@ -2,7 +2,7 @@
 
 // --- Identity -------------------------------------------------------------
 export const GAME_SLUG = 'dont-miss-your-rocket' // slug registered on bloxity.io
-export const GAME_TITLE = "Don't Miss Your Flight"
+export const GAME_TITLE = "Don't Miss Your Rocket"
 
 // Forces the Bloxity SDK and avatar CDN to be treated as unavailable (see .env.example).
 export const DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
@@ -22,8 +22,9 @@ export const BEACH = {
   fenceHeight: 3, // invisible wall around the sand so nobody walks into the sea
 }
 export const WATER = { level: -0.6, size: 1400, color: '#12a9e6', shallow: '#7ff0ff' }
-// Gameplay starts on the terminal sidewalk, facing the entrance doors (-Z).
-export const SPAWN = { x: 0.6, y: 0.2, z: -6.2 }
+// Gameplay starts inside the spaceport lobby, facing the LINE UP HERE sign (-Z). There is no airport
+// curb / taxi start any more: the game opens in the lobby's waiting room, doors into the line hall.
+export const SPAWN = { x: 0, y: 0.2, z: 4.5 } // the lobby's waiting room (spaceport/lobby.js LOBBY.room), facing the doors
 export const SPAWN_FACING = Math.PI // yaw the character faces on spawn (PI = toward -Z)
 
 // --- Airport layout (airport/*.js). Road runs along X; the terminal is to the north (-Z). ---
@@ -47,11 +48,16 @@ export const AIRPORT = {
 // --- Check-in queue (queue.js) ---------------------------------------------------
 export const QUEUE = {
   // Path the line follows, front last: outside the doors -> serpentine lanes -> head of the line.
-  path: [[0.6, -8], [0.6, -14.5], [12, -18], [12, -21], [-8.5, -21], [-8.5, -23.5], [8.5, -23.5], [8.5, -26], [-8.5, -26], [-8.5, -28.5], [12, -28.5], [12, -31.6]],
+  // (Like the reference: one long straight lane between red ropes, from just inside the waiting room's
+  // doors to Captain Cosmo at the back of the hall.)
+  path: [[0, -6], [0, -13.2], [0, -31.6]],
+  laneHalf: 1.25, // m from the lane's middle to each rope
+  laneZ: [-15.4, -31.4], // where the ropes start (clear of the swinging doors) and end (Cosmo's pad)
   spacing: 1.35, // m between people in line
-  joinZone: { x0: 9.6, x1: 14.6, z0: -20.4, z1: -16.6 }, // walk in here to join
-  counters: [-17.5, -10.5, -3.5, 3.5, 10.5, 17.5], // x of each check-in desk
-  deskZ: -39.2, // desk centre z
+  joinZone: { x0: -1.25, x1: 1.25, z0: -17.6, z1: -14.4 }, // walk in here to join (the lane's mouth)
+  counters: [0], // x of each check-in spot (one: Captain Cosmo at the head of the line)
+  deskZ: -33.2, // z where the passenger stands (the yellow pad)
+  hostGap: 2.2, // m from the pad to Captain Cosmo (behind it, facing the line)
   startInLine: 24, // NPCs already queueing when the game starts
   maxInLine: 30,
   arriveEvery: [2.2, 3.6], // s between new passengers joining the back
@@ -80,12 +86,15 @@ export const START_COINS = 0
 export const PRICES = {
   skipLine: 1200,
   boardPlane: 3000, // fast-track: skip the line and the desk
+  skipToEnd: 4500, // Reset Avatar's neighbour: straight to your planet (every line + the trip skipped)
+  sabotage: 180, // banana peels down the line: the ones ahead slip, you sneak up 3 places
+  skipWait: 900, // "Until Boarding" / "Until Liftoff" Skip
   beSecurity: 250,
   bePilot: 500,
   luggageRain: 60,
-  killAll: 90,
+  killAll: 900,
   paperPlanes: 40,
-  scareAll: 50,
+  scareAll: 500,
   announce: 30,
   emoji: 0,
   skipQuestions: 600,
@@ -129,11 +138,12 @@ export const DESTINATIONS = [
 // The postcards the desk agent offers ("Where to?"), in order, as DESTINATIONS indices: every city.
 // Each one can be visited and counts toward the Destinations window / Places Visited board.
 export const FEATURED_DESTINATIONS = [4, 0, 3, 1, 6, 7, 5, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-export const HOME_AIRPORT = { code: 'SKY', name: 'Skyport' }
+export const HOME_AIRPORT = { code: 'SKY', name: 'Skyport Spaceport' }
 
 // --- Check-in desk conversation (checkin.js) ------------------------------------------
 export const CHECKIN = {
-  questions: 15, // asked per check-in (drawn from QUESTIONS)
+  questions: 8, // asked per check-in (drawn from QUESTIONS)
+  answerTime: 5, // s to answer each one ("(4.9s)"); a random answer when it runs out
   typeSpeed: 40, // characters per second of the agent's typewriter
   hold: 0.9, // s a reply stays before the next line
   skipQuestions: PRICES.skipQuestions, // coins
@@ -147,26 +157,26 @@ export const CHECKIN = {
 // Each question: [id, text, answers]; each answer: [text, agent reply, mood (happy | sus | wow), tag?].
 // Tags are remembered and can turn up later at the security search (SECURITY.items).
 export const QUESTIONS = [
-  ['danger', 'Are you carrying anything dangerous?', [['No', "Great, that's the right answer.", 'happy'], ['Just my dance moves', 'Hmm. Flagging that.', 'sus'], ['Define "dangerous"', "...I'm writing that down.", 'sus', 'spoon']]],
-  ['packed', 'Did you pack your bag yourself?', [['Yes', 'Perfect. Very responsible!', 'happy'], ['My grandma did', 'Tell her she did a great job.', 'happy', 'cookies'], ['The bag packed itself', '...Sure it did.', 'sus']]],
-  ['seat', 'Window or aisle?', [['Window', 'Clouds for days!', 'happy'], ['Aisle', 'Easy snack runs. Smart.', 'happy'], ['On the wing', 'Absolutely not.', 'sus']]],
-  ['meal', 'Chicken or pasta?', [['Chicken', 'Chicken it is!', 'happy', 'chicken'], ['Pasta', 'Pasta la vista!', 'happy'], ['Both, please', 'Ambitious. I respect it.', 'wow', 'chicken']]],
-  ['still', 'Can you sit still for two hours?', [['Easy!', 'Love the confidence.', 'happy'], ['Probably not', 'Honest. I like that.', 'happy'], ["I've never sat still in my life", 'Good luck, row 13.', 'sus']]],
-  ['pockets', "What's in your pockets?", [['Nothing', 'Clean pockets, clean conscience.', 'happy'], ['Snacks', 'Share with your neighbour!', 'happy', 'snacks'], ['Smaller pockets', 'Pockets inside pockets...?', 'sus', 'pockets']]],
-  ['before', 'Have you flown with us before?', [['Yes!', 'Welcome back, frequent flyer!', 'happy'], ['First time!', 'Exciting! Window seats are the best.', 'happy'], ['I usually take a cannon', 'Please... do not.', 'sus']]],
-  ['pet', 'Are you travelling with a pet?', [['No', 'Noted!', 'happy'], ['A goldfish', 'Tiny seatbelt coming right up.', 'wow', 'goldfish'], ['My little brother', '...no. He needs his own ticket.', 'sus']]],
-  ['turb', 'How do you feel about turbulence?', [['Love it!', 'A real thrill seeker!', 'wow'], ['A bit scared', "Don't worry, it's just bumpy air.", 'happy'], ['I AM turbulence', 'Hmm. Flagging that.', 'sus']]],
-  ['liquids', 'Any liquids over 100 ml?', [['Nope', 'Perfect!', 'happy'], ['Just a smoothie', 'Drink it before security!', 'sus', 'smoothie'], ['A whole ocean', '...how did that even fit?', 'sus', 'smoothie']]],
-  ['clouds', "What's the capital of the clouds?", [['Fluffington', 'Wow. A real cloud expert!', 'wow'], ['Rainville', 'Close! Very damp, though.', 'happy'], ["Clouds don't have capitals", 'Correct. Sadly.', 'happy']]],
-  ['snore', 'Do you snore?', [['Never', 'Your neighbours thank you.', 'happy'], ['Like a jet engine', "I'll seat you near the engines.", 'sus', 'engine'], ['Only on Tuesdays', "Good thing it's not Tuesday.", 'wow']]],
-  ['plane', 'What will you do on the plane?', [['Sleep', 'Sweet dreams up there.', 'happy'], ['Watch movies', 'Popcorn not included!', 'happy'], ['Make toast', 'There are no toasters on planes.', 'sus', 'toaster']]],
-  ['suitcase', 'Is this your suitcase?', [['Yes', 'Lovely colour!', 'happy'], ['It follows me everywhere', 'Loyal luggage. Rare.', 'wow'], ['Never seen it before', '...Flagging that.', 'sus', 'duck']]],
-  ['excited', 'Are you excited for your trip?', [['SO excited!', 'Me too, and I am not even going!', 'happy'], ['A little nervous', 'You will do great.', 'happy'], ["I'm here for the snacks", 'A person of culture.', 'wow', 'snacks']]],
-  ['socks', 'How many socks did you pack?', [['Seven pairs', 'Very organised!', 'happy'], ['One lucky sock', 'Just the one?', 'wow', 'socks'], ['Socks are optional', 'Hmm. Flagging that.', 'sus']]],
-  ['hear', 'Can you hear me okay?', [['Loud and clear', 'Great!', 'happy'], ['What?', 'CAN YOU HEAR ME OKAY?', 'wow'], ['Only with my left ear', "I'll speak left-ish.", 'happy']]],
-  ['pilot', 'Have you ever met a pilot?', [['Yes!', 'They are pretty cool.', 'happy'], ['I AM a pilot', 'Then why are you in this line?', 'sus'], ['Is that a kind of bird?', '...sort of, yes.', 'wow', 'duck']]],
-  ['passport', 'Do you have your passport?', [['Right here!', 'Perfect, thank you!', 'happy'], ['Somewhere...', 'Check the other pocket.', 'sus', 'pockets'], ['My dog ate it', 'The dog is not flying either.', 'sus']]],
-  ['fav', 'Favourite thing about airports?', [['The planes', 'Same!', 'happy'], ['The moving walkways', 'Free speed boost!', 'wow'], ['This exact line', 'Aww, you are sweet.', 'happy']]],
+  ['planet', 'What will you do on the new planet?', [['Plant a flag', 'A true explorer!', 'wow'], ['Make friends', 'Aliens love a friendly face.', 'happy'], ['Cause chaos', '...Flagging that.', 'sus', 'spoon'], ['Take a nap', 'Space naps are the best naps.', 'happy']]],
+  ['danger', 'Are you carrying anything dangerous?', [['No', "Great, that's the right answer.", 'happy'], ['Just my dance moves', 'Hmm. Flagging that.', 'sus'], ['Define "dangerous"', "...I'm writing that down.", 'sus', 'spoon'], ['A laser pointer', 'Do NOT point it at the pilot.', 'sus']]],
+  ['packed', 'Did you pack your space bag yourself?', [['Yes', 'Perfect. Very responsible!', 'happy'], ['My grandma did', 'Tell her she did a great job.', 'happy', 'cookies'], ['A robot did', 'Beep boop. Approved.', 'wow'], ['The bag packed itself', '...Sure it did.', 'sus']]],
+  ['seat', 'Window seat or next to the engines?', [['Window', 'Stars for days!', 'happy'], ['Engines', 'Bring earplugs.', 'wow', 'engine'], ['On the roof', 'Absolutely not.', 'sus'], ['Surprise me', 'I like your style.', 'happy']]],
+  ['meal', 'Space food: tube pizza or freeze-dried ice cream?', [['Tube pizza', 'Squeeze responsibly!', 'happy', 'chicken'], ['Ice cream', 'Crunchy and cold!', 'happy'], ['Both, please', 'Ambitious. I respect it.', 'wow', 'snacks'], ['I brought snacks', 'Share them with the crew!', 'happy', 'snacks']]],
+  ['gforce', 'Can you handle 3 G of liftoff?', [['Easy!', 'Love the confidence.', 'happy'], ['Probably not', 'Honest. I like that.', 'happy'], ['What is a G?', 'You will find out soon...', 'wow'], ['I AM the G-force', 'Hmm. Flagging that.', 'sus']]],
+  ['pockets', "What's in your space suit pockets?", [['Nothing', 'Clean pockets, clean conscience.', 'happy'], ['Snacks', 'Crumbs float in zero-G, careful!', 'happy', 'snacks'], ['Smaller pockets', 'Pockets inside pockets...?', 'sus', 'pockets'], ['Moon rocks', 'Bringing them BACK? Sweet.', 'wow']]],
+  ['before', 'Have you been to space before?', [['Yes!', 'Welcome back, astronaut!', 'happy'], ['First time!', 'Exciting! Look out the windows!', 'happy'], ['I was born there', '...That explains the antennae.', 'sus'], ['I usually take a cannon', 'Please... do not.', 'sus']]],
+  ['pet', 'Are you bringing a pet to space?', [['No', 'Noted!', 'happy'], ['A goldfish', 'Tiny space helmet coming right up.', 'wow', 'goldfish'], ['A space duck', 'Quack in zero-G. Love it.', 'wow', 'duck'], ['My little brother', '...no. He needs his own ticket.', 'sus']]],
+  ['aliens', 'What do you say if you meet an alien?', [['Hello!', 'Polite. The galaxy thanks you.', 'happy'], ['Take me to your leader', 'Classic.', 'wow'], ['Run away', 'Fair, honestly.', 'happy'], ['I AM the alien', '...Scanning for aliens...', 'sus', 'duck']]],
+  ['liquids', 'Any liquids over 100 ml?', [['Nope', 'Perfect!', 'happy'], ['Just a smoothie', 'It WILL float away.', 'sus', 'smoothie'], ['A whole ocean', '...how did that even fit?', 'sus', 'smoothie'], ['Space juice', 'Is that... glowing?', 'sus', 'smoothie']]],
+  ['stars', "What's your favourite planet?", [['Earth', 'A classic. Good choice.', 'happy'], ['Saturn', 'Those rings! Gorgeous.', 'wow'], ['Pluto', 'Still a planet in our hearts.', 'happy'], ['The one we land on', 'The rocket decides... wait and see!', 'wow']]],
+  ['snore', 'Do you snore?', [['Never', 'Your seat neighbours thank you.', 'happy'], ['Like a rocket engine', "I'll seat you near the engines.", 'sus', 'engine'], ['Only in zero-G', 'Floating snores. Spooky.', 'wow'], ['Only on Tuesdays', "Good thing it's not Tuesday.", 'wow']]],
+  ['toast', 'What will you do on the rocket?', [['Look out the window', 'The view is out of this world.', 'happy'], ['Sleep', 'Sweet dreams up there.', 'happy'], ['Make toast', 'There are no toasters in space.', 'sus', 'toaster'], ['Push all the buttons', 'Do NOT push the buttons.', 'sus']]],
+  ['suit', 'Is this your space suit?', [['Yes', 'Lovely colour!', 'happy'], ['It follows me everywhere', 'Loyal luggage. Rare.', 'wow'], ['I borrowed it', 'Return it with no moon dust.', 'happy'], ['Never seen it before', '...Flagging that.', 'sus', 'duck']]],
+  ['excited', 'Are you excited for your trip?', [['SO excited!', 'Me too, and I am not even going!', 'happy'], ['A little nervous', 'You will do great.', 'happy'], ["I'm here for the snacks", 'A person of culture.', 'wow', 'snacks'], ['Is it too late to leave?', 'Yes. Yes it is.', 'wow']]],
+  ['socks', 'How many space socks did you pack?', [['Seven pairs', 'Very organised!', 'happy'], ['One lucky sock', 'Just the one?', 'wow', 'socks'], ['Moon boots only', 'Bouncy and stylish.', 'happy'], ['Socks are optional', 'Hmm. Flagging that.', 'sus']]],
+  ['hear', 'Can you hear me over the countdown?', [['Loud and clear', 'Great!', 'happy'], ['What?', 'CAN YOU HEAR ME OKAY?', 'wow'], ['10... 9... 8...', 'Not yet! Too early!', 'sus'], ['Only with my left ear', "I'll speak left-ish.", 'happy']]],
+  ['pilot', 'Have you ever met an astronaut?', [['Yes!', 'They are pretty cool.', 'happy'], ['I AM an astronaut', 'Then why are you in this line?', 'sus'], ['You!', 'Aww. Captain Cosmo, at your service.', 'happy'], ['Is that a kind of bird?', '...sort of, yes.', 'wow', 'duck']]],
+  ['passport', 'Did you bring your space helmet?', [['Right here!', 'Perfect, thank you!', 'happy'], ['Somewhere...', 'Check the other pocket.', 'sus', 'pockets'], ['My dog ate it', 'The dog is not flying either.', 'sus'], ['You are wearing it', 'Oh right. I am!', 'wow']]],
 ]
 
 // --- Security checkpoint (security.js) ------------------------------------------------------
@@ -241,20 +251,7 @@ export const GUARDS = {
   instructEvery: 9, // s between repeated instructions while you hang around
   shove: { speed: 10.5, up: 5, stun: 0.85 }, // knock-back given to the player
   checkpoints: [
-    {
-      id: 'entry',
-      need: 'checked',
-      guard: { x: 28.15, z: -37.0, face: -Math.PI / 2, skin: '#c58a5c', tag: 'officer reyes' },
-      lectern: { x: 27.55, z: -38.3, face: -Math.PI / 2 },
-      gate: { x: 29.35, z0: -35.5, z1: -30.5, decal: 'stop · check-in first' },
-      warn: { x0: 23.5, x1: 30.2, z0: -39.5, z1: -26.5 },
-      zone: { x0: 30.1, x1: 92.3, z0: -46.5, z1: -12 },
-      chase: { x0: 20, x1: 29.2, z0: -42, z1: -24 },
-      safe: { x: 24.8, z: -33 },
-      goTo: { x: 12, z: -18.5 }, // where they point you: the back of the check-in queue
-      instruct: ['Hold it! Check in at the desks first.', 'Boarding pass first! The check-in queue is that way.', 'No pass, no entry. Check in first, friend!'],
-      toast: 'Security is closed to you: join the check-in queue first!',
-    },
+    // (The 'entry' checkpoint at the old security doorway is gone: that doorway is walled off now.)
     {
       id: 'lanes',
       need: 'screening',
@@ -316,7 +313,7 @@ export const GUARDS = {
     standOff: 1.35, // m the guard stands from the blocker while warning
     cooldown: 3, // s after a removal before the line is watched again
     lineGuards: {
-      checkin: { x: 15.2, z: -24.6, face: -Math.PI / 2, skin: '#a8714a', tag: 'officer diaz' },
+      checkin: { x: 3.0, z: -24.6, face: -Math.PI / 2, skin: '#a8714a', tag: 'officer diaz' },
       security: { x: 33.4, z: -24.2, face: Math.PI / 2, skin: '#f1c7a0', tag: 'officer kim' },
     },
     out: {
@@ -345,7 +342,7 @@ export const GUARDS = {
   },
 }
 
-export const AIRLINE = 'skyhop air'
+export const AIRLINE = 'starhop launch co.'
 
 // --- Gates (airport/gates.js + boarding.js): past security -> concourse -> your gate ----------------
 // The concourse runs east from the security hall's "gates" doorway. Shops line its south side, gate
@@ -378,14 +375,14 @@ export const GATES = {
   doorZ: -64,
   rotunda: { x: 148, z: -67.4, r: 2.6 },
   plane: { x: 160.6, z: -84, y: 3.4 }, // parked airliner centre (nose west, front door at x = boardX)
-  waitTime: 210, // s from clearing security until your plane arrives
+  waitTime: 120, // s from clearing security until boarding opens ("Until Boarding")
   boardingCall: 12, // s the line stays open for NPCs before you can still walk on alone
   startSeated: 26, // NPCs waiting in the gate hall
   sameFlight: 12, // of them, how many are on your flight (they line up when boarding opens)
   loungeCoins: 5, // coins every loungeEvery s inside the Sky Lounge
   loungeEvery: 30,
-  agentLines: ['Next!', 'Boarding pass, please!', 'Enjoy your flight!', 'Have a nice flight!', 'Welcome aboard!'],
-  passengerLines: ['ok whos flying with me', 'please not the middle seat', 'is the plane here yet', 'im so bored', 'window seat or riot', 'this chair is comfy ngl', 'my legs are asleep', 'boarding when??', 'i can see the plane!!', 'who else is waiting'],
+  agentLines: ['Next!', 'Helmets on, please!', 'Enjoy the launch!', 'To the stars!', 'Welcome aboard, astronaut!'],
+  passengerLines: ['ok whos launching with me', 'i hope we land on a rare planet', 'is the rocket fuelled yet', 'im so bored', 'window seat or riot', 'this chair is comfy ngl', 'my legs are asleep', 'boarding when??', 'i can see the rocket!!', 'who else is waiting'],
   bouncerLines: ['Sorry, pass holders only!', 'Got a Sky Lounge Pass?', 'Members only, friend.', 'Nice try!'],
 }
 
@@ -707,7 +704,7 @@ export const CITIES = {
 }
 
 // --- Opening cutscene (cutscene.js) ------------------------------------------------
-export const CUTSCENE = { enabled: true, blendOut: 1.1 }
+export const CUTSCENE = { enabled: false, blendOut: 1.6 } // the old taxi arrival is off: the game opens in the lobby with a crane intro (main.js)
 
 // --- Audio (audio.js): everything synthesised, no files ----------------------------
 export const AUDIO = { volume: 0.8, storageKey: 'dmyf-audio' }
@@ -978,7 +975,7 @@ export const NET = {
 export const DAILY = {
   days: [
     { kind: 'coins', amount: 50, label: '50 Coins', art: 'coin1' },
-    { kind: 'job', id: 'security', minutes: 15, label: 'Free Security Shift', art: 'police' },
+    { kind: 'tool', id: 'airHorn', minutes: 15, label: 'Air Horn', art: 'airHorn', badge: true },
     { kind: 'coins', amount: 100, label: '100 Coins', art: 'coin2' },
     { kind: 'coins', amount: 150, label: '150 Coins', art: 'coin2' },
     { kind: 'tool', id: 'grapple', minutes: 15, label: 'Grapple Hook', art: 'grapple', badge: true },
@@ -987,12 +984,42 @@ export const DAILY = {
   ],
 }
 
+// --- Free Gifts (Claim! button): unlock one by one the longer you play this session (minutes) -------
+// kinds: coins | skip (a Free Skip: one free Skip Line / Skip) | tool (timed pass) | skipAll (one free
+// Skip To End). The big last card is SKIP ALL.
+export const GIFTS = [
+  { at: 0, kind: 'coins', amount: 50, label: '50 Coins', art: 'coin1' },
+  { at: 1, kind: 'coins', amount: 100, label: '100 Coins', art: 'coin2' },
+  { at: 6, kind: 'skip', label: 'Free Skip', art: 'skip' },
+  { at: 11, kind: 'tool', id: 'handcuffs', minutes: 15, label: 'Handcuffs', art: 'handcuffs' },
+  { at: 21, kind: 'skip', label: 'Free Skip', art: 'skip' },
+  { at: 36, kind: 'tool', id: 'grapple', minutes: 20, label: 'Grapple Hook', art: 'grapple' },
+  { at: 56, kind: 'skipAll', label: 'SKIP ALL!', art: 'skip' },
+]
+
+// --- Awards: goals across all your trips; claim each once for coins ------------------------------------
+// stat: a store.data.stats counter ('planets' = number of different planets, 'rarity' = best rarity
+// index reached, 'coinsEarned').
+export const AWARDS = [
+  { id: 'firstCheckin', name: 'Checked In', desc: 'Check in at the desk with Captain Cosmo.', stat: 'checkins', goal: 1, coins: 30 },
+  { id: 'firstLaunch', name: 'Liftoff!', desc: 'Blast off in a rocket for the first time.', stat: 'launches', goal: 1, coins: 60 },
+  { id: 'launch5', name: 'Frequent Flyer', desc: 'Launch 5 rockets.', stat: 'launches', goal: 5, coins: 150 },
+  { id: 'launch25', name: 'Space Veteran', desc: 'Launch 25 rockets.', stat: 'launches', goal: 25, coins: 600 },
+  { id: 'planets3', name: 'Explorer', desc: 'Land on 3 different planets.', stat: 'planets', goal: 3, coins: 120 },
+  { id: 'planets10', name: 'Star Hopper', desc: 'Land on 10 different planets.', stat: 'planets', goal: 10, coins: 500 },
+  { id: 'planets22', name: 'Galaxy Collector', desc: 'Land on all 22 planets.', stat: 'planets', goal: 22, coins: 3000 },
+  { id: 'rare', name: 'Lucky Rocket', desc: 'Land on a RARE planet or better.', stat: 'best', goal: 2, coins: 200 },
+  { id: 'epic', name: 'Epic Voyager', desc: 'Land on an EPIC planet or better.', stat: 'best', goal: 3, coins: 500 },
+  { id: 'legend', name: 'Legend of the Stars', desc: 'Land on a LEGENDARY planet.', stat: 'best', goal: 4, coins: 1500 },
+  { id: 'sabotage', name: 'Banana Bandit', desc: 'Sabotage the line 3 times.', stat: 'sabotages', goal: 3, coins: 80 },
+  { id: 'rich', name: 'Space Tycoon', desc: 'Earn 5,000 coins in total.', stat: 'coinsEarned', goal: 5000, coins: 400 },
+]
+
 // --- Shop window (hud/windows.js): Passes / Trolls / Jobs, every price in coins -----------------------
 // Passes are kept for good; trolls are one-shot (the same prices as the power buttons, and they land
 // on everyone in the server through the backend's `troll` relay); jobs are the role hats + their panel.
 export const SHOP = {
   passes: [
-    { id: 'lounge', name: 'Sky Lounge Pass', desc: 'Get into the Sky Lounge at your gate: comfy chairs, a bar and free coins while you wait.', price: PRICES.loungePass, art: 'lounge', bg: 'orange' },
     { id: 'emojiPack', name: 'Emoji Pack', desc: 'Every emoji, not just the free ones.', price: 120, art: 'emojiPack', bg: 'gold' },
     { id: 'vip', name: 'VIP', desc: 'VIP tag, 2x coins and priority boarding: no boarding line.', price: 1200, art: 'vip', bg: 'gold' },
     { id: 'airHorn', name: 'Air Horn', desc: 'HOOOONK. Everyone nearby jumps.', price: 250, art: 'airHorn', bg: 'orange' },
@@ -1003,19 +1030,12 @@ export const SHOP = {
   trolls: [
     { id: 'killAll', name: 'Kill All', desc: 'Knock out EVERYONE in the server!', price: PRICES.killAll, art: 'devil', bg: 'purple' },
     { id: 'scareAll', name: 'Scare All', desc: "A jumpscare on everyone's screen!", price: PRICES.scareAll, art: 'skull', bg: 'red' },
-    { id: 'luggageRain', name: 'Luggage Rain', desc: 'Make it rain suitcases all over the place!', price: PRICES.luggageRain, art: 'luggage', bg: 'red' },
-    { id: 'lostFound', name: 'Lost And Found Rain', desc: 'Empty Lost and Found over everyone. Kitchen sink included!', price: 60, art: 'lostFound', bg: 'orange' },
-    { id: 'paperPlanes', name: 'Paper Airplane Storm', desc: 'Fill the sky with paper airplanes!', price: PRICES.paperPlanes, art: 'plane', bg: 'sky' },
-    { id: 'jetFlyover', name: 'Jet Flyover', desc: 'A jet roars over the terminal and rattles everyone!', price: 70, art: 'jet', bg: 'teal' },
     { id: 'coinShower', name: 'Coin Shower', desc: 'It rains coins: everyone grabs a few!', price: 80, art: 'coinShower', bg: 'gold' },
-    { id: 'party', name: 'Airport Party', desc: 'Disco lights and party music for everyone!', price: 100, art: 'disco', bg: 'purple' },
+    { id: 'party', name: 'Space Party', desc: 'Disco lights and party music for everyone!', price: 100, art: 'disco', bg: 'purple' },
     { id: 'snow', name: 'Let It Snow', desc: 'Make it snow over everyone, indoors too!', price: 60, art: 'snow', bg: 'sky' },
-    { id: 'announce', name: 'Airport Announcement', desc: 'Say something ridiculous over the speakers!', price: PRICES.announce, art: 'megaphone', bg: 'lime' },
+    { id: 'announce', name: 'Spaceport Announcement', desc: 'Say something ridiculous over the speakers!', price: PRICES.announce, art: 'megaphone', bg: 'lime' },
   ],
-  jobs: [
-    { id: 'security', name: 'Be Security', desc: 'Run the checkpoint: search the nervous ones, add time, let people go. Paid per shift.', price: PRICES.beSecurity, art: 'police', bg: 'sky' },
-    { id: 'pilot', name: 'Be The Pilot', desc: 'Fly your own jet: takeoff, steer, land, turbulence and announcements. Paid per flight.', price: PRICES.bePilot, art: 'pilot', bg: 'gold' },
-  ],
+  jobs: [], // Be Security / Be The Pilot are airport-themed: not sold in the rocket game
 }
 
 // --- Destinations window: every desk postcard can be visited; a destination counts as visited once

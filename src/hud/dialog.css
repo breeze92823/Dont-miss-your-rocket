@@ -948,3 +948,135 @@ body.dialog-open .hud .status {
 .hud.in-line .status {
   bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(120px, 19vmin, 185px));
 }
+
+/* --- Cosmo style (rocket game, like the reference): big outlined line in the middle, speaker name
+   under it, grey numbered answer bars on the right. ------------------------------------------------- */
+.cq {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  /* Narrow enough that a question wraps onto two big lines, like the reference. */
+  width: min(44vw, 760px);
+  transform: translateX(-50%);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+  font-family: 'Fredoka', 'Arial Rounded MT Bold', system-ui, sans-serif;
+}
+.dlg.cosmo.show .cq {
+  opacity: 1;
+  pointer-events: auto;
+}
+.cq-t {
+  min-height: 1.2em;
+  font-weight: 700;
+  font-size: clamp(1.5rem, 6.2vmin, 4.4rem);
+  line-height: 1.12;
+  color: #fff;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.1em #1a1a22;
+  text-shadow: 0 0.06em 0 #1a1a22;
+}
+.cq-n {
+  margin-top: 0.3em;
+  font-weight: 500;
+  font-size: clamp(0.95rem, 2.3vmin, 1.6rem);
+  color: #f2f4ff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+/* No question counter / skip bar under the reference's questions. */
+.dlg.cosmo .ap-foot {
+  display: none;
+}
+.dlg.cosmo .ap {
+  display: none;
+}
+.dlg.cosmo .ap-wrap {
+  /* Bars start just right of the middle and run towards the right-hand buttons. */
+  left: 57.5%;
+  right: auto;
+  top: 44%;
+  bottom: auto;
+  width: min(30vw, 620px);
+  transform: translateX(30px);
+  background: transparent;
+  box-shadow: none;
+}
+.dlg.cosmo.show .ap-wrap {
+  transform: none;
+}
+.dlg.cosmo .ap-opts {
+  gap: 0.5vmin;
+  padding: 0;
+}
+.dlg.cosmo .ap-opt {
+  justify-content: flex-start;
+  min-height: 1.45em;
+  padding: 0.04em 0.35em;
+  border-radius: 0;
+  font-size: clamp(1.05rem, 3.9vmin, 2.6rem);
+  background: rgba(112, 112, 120, 0.8) !important;
+  box-shadow: none;
+}
+.dlg.cosmo .ap-opt::after {
+  display: none;
+}
+.dlg.cosmo .ap-opt .cnum {
+  margin-right: 0.3em;
+  color: #ffd23d;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.14em #1a1a22;
+}
+.dlg.cosmo .ap-opt .ol {
+  -webkit-text-stroke-color: #1a1a22;
+  text-shadow: 0 0.06em 0 #1a1a22;
+}
+.dlg.cosmo .ap-opt.picked {
+  background: rgba(60, 200, 90, 0.9) !important;
+}
+@media (max-width: 700px) {
+  .cq {
+    top: 18%;
+    width: 90vw;
+  }
+  .dlg.cosmo .ap-wrap {
+    left: 50%;
+    right: auto;
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+    width: 92vw;
+    transform: translateX(-50%);
+  }
+  .dlg.cosmo.show .ap-wrap {
+    transform: translateX(-50%);
+  }
+  .dlg.cosmo .ap-opt {
+    min-height: 44px; /* tap target */
+  }
+}
+@media (max-height: 560px) {
+  .cq {
+    top: 10%;
+    width: 52vw;
+  }
+  .dlg.cosmo .ap-wrap {
+    top: 38%;
+    left: 56%;
+    width: min(34vw, 420px);
+  }
+  .dlg.cosmo .ap-opts {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .dlg.cosmo .ap-opt {
+    flex: none;
+    min-height: 44px; /* tap target */
+    padding: 0.04em 0.35em;
+    font-size: 1rem;
+  }
+  /* Short screens: the big question needs the top strip, so Reset Avatar / Skip To End step aside. */
+  body.dialog-open .hud .top-row {
+    visibility: hidden;
+  }
+}

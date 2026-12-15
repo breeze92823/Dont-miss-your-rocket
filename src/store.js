@@ -22,6 +22,13 @@ const defaults = () => ({
   flights: 0,
   timed: {},
   dailyLocal: { day: 0, last: -1, claimed: [] },
+  // Rocket game: free skips (Free Gifts), SKIP ALL tokens, minutes played (planet odds), trip stats
+  // (Awards) and the awards already claimed.
+  freeSkips: 0,
+  skipAlls: 0,
+  playMin: 0,
+  stats: { launches: 0, checkins: 0, sabotages: 0, planets: [], best: 0, coinsEarned: 0 },
+  awards: [],
 })
 
 const data = defaults()
@@ -65,6 +72,7 @@ export const store = {
   addCoins(n, from = null, raw = false) {
     if (!raw && n > 0 && store.has('vip')) n *= 2
     data.coins += n
+    if (n > 0) data.stats.coinsEarned = (data.stats.coinsEarned || 0) + n
     save()
     emit({ type: 'coins', delta: n, from })
     return n
@@ -125,6 +133,18 @@ export const store = {
     return gone
   },
   // A flight landed at its destination (the Flights Taken leaderboard).
+  // Rocket stats (Awards): bump a counter, or add a visited planet id.
+  stat(key, n = 1) {
+    if (key === 'planet') {
+      if (!data.stats.planets.includes(n)) data.stats.planets.push(n)
+    } else data.stats[key] = (data.stats[key] || 0) + n
+    save()
+    emit({ type: 'stats' })
+  },
+  addPlay(min) {
+    data.playMin += min
+    if (Math.floor(data.playMin * 2) !== Math.floor((data.playMin - min) * 2)) save()
+  },
   addFlight() {
     data.flights++
     save()
@@ -177,6 +197,11 @@ export const store = {
       flights: data.flights,
       timed: { ...data.timed },
       dailyLocal: { ...data.dailyLocal, claimed: [...data.dailyLocal.claimed] },
+      freeSkips: data.freeSkips,
+      skipAlls: data.skipAlls,
+      playMin: Math.floor(data.playMin * 10) / 10,
+      stats: { ...data.stats, planets: [...data.stats.planets] },
+      awards: [...data.awards],
     }
   },
   // Loads a save (server doc or browser save); missing fields keep a fresh player's values.
@@ -196,6 +221,12 @@ export const store = {
     data.dailyLocal = dl && Number.isInteger(dl.day) && Array.isArray(dl.claimed) ? { day: dl.day, last: dl.last ?? -1, claimed: [...dl.claimed] } : d.dailyLocal
     data.hat = typeof src.hat === 'string' && src.hat ? src.hat : null
     if (data.hat && !store.has(data.hat)) data.hat = null
+    data.freeSkips = Number.isInteger(src.freeSkips) ? src.freeSkips : 0
+    data.skipAlls = Number.isInteger(src.skipAlls) ? src.skipAlls : 0
+    data.playMin = Number.isFinite(src.playMin) ? src.playMin : 0
+    const st = src.stats && typeof src.stats === 'object' ? src.stats : {}
+    data.stats = { ...d.stats, ...st, planets: isList(st.planets) ? [...st.planets] : [] }
+    data.awards = isList(src.awards) ? [...src.awards] : []
     emit({ type: 'hydrate' })
     emit({ type: 'coins', delta: 0 })
   },

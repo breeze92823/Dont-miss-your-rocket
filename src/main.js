@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Clock, Group, PCFSoftShadowMap, PerspectiveCamera, Quaternion, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three'
+import { ACESFilmicToneMapping, BoxGeometry, Clock, Group, Mesh, MeshStandardMaterial, PCFSoftShadowMap, Plane, PerspectiveCamera, Quaternion, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three'
 import { AIRPORT, CAMERA, CUTSCENE, graphicsPreset, QUEUE, RENDER, SECURITY, SPAWN, SPAWN_FACING, SUITCASES } from './config.js'
 import * as bloxity from './bloxity.js'
 import { install as installInput, onKey } from './input.js'
@@ -6,11 +6,11 @@ import { installTouch } from './touch.js'
 import { createPlayerBody, interpolate as interpolatePlayer, player, resetPlayer, respawn } from './player.js'
 import { setCameraSensitivity, setCameraYaw, syncYawToPlayer, update as updateCamera } from './camera.js'
 import { onModeChanged, toggleMode } from './modes.js'
-import { bodyCount, initPhysics, stepPhysics } from './physics.js'
+import { bodyCount, initPhysics, stepPhysics, world as physicsWorld } from './physics.js'
 import { createLighting } from './lighting.js'
 import { createSky } from './world.js'
 import { createPostFx } from './postfx.js'
-import { setNeonBloom } from './propkit.js'
+import { setNeonBloom, solidBox } from './propkit.js'
 import { buildDefaultCharacter, loadBaseCharacter } from './avatar/character.js'
 import { applyProportions, attachEquippedAccessories } from './avatar/loader.js'
 import { disposeAnimator, makeAnimator } from './avatar/animator.js'
@@ -32,7 +32,7 @@ import { createTrolls } from './trolls.js'
 import { createGuards } from './guards.js'
 import { createTools } from './tools.js'
 import { createJobs } from './jobs.js'
-import { claimAdReward, initNet, meIdle, net, onCabin, onTrolled, sendCabin, sendEmote, sendPresence, setPresenceSource, wantLine } from './net.js'
+import { claimAdReward, initNet, meIdle, net, onCabin, onTrolled, sendCabin, sendEmote, sendPresence, sendTroll, setPresenceSource, wantLine } from './net.js'
 import { createRemotePassengers } from './remote.js'
 import { createEmotePlayer } from './emotes.js'
 import { ADS } from './config.js'
@@ -41,7 +41,17 @@ import { buildCabin } from './airport/cabin.js'
 import { createCity } from './airport/city.js'
 import { createBoarding, inGateArea, inLounge } from './boarding.js'
 import { createFlight } from './flight.js'
-import { SIT, seatCamera, seatRender, seating, standUp, updateSeating } from './seating.js'
+import { SIT, seatCamera, seatRender, seating, sit, standUp, updateSeating } from './seating.js'
+// The rocket game: the lobby props, the desert launch site, the rocket's passenger deck, the view
+// out of its windows, the planets, the trip itself, music + sounds.
+import './spaceport/sounds.js'
+import { createMusic } from './spaceport/sounds.js'
+import { buildLobby, inWaitingRoom, LOBBY } from './spaceport/lobby.js'
+import { buildLaunchSite } from './spaceport/launchSite.js'
+import { buildCapsule } from './spaceport/capsule.js'
+import { buildSpaceView } from './spaceport/spaceView.js'
+import { buildPlanetSurface } from './spaceport/planet.js'
+import { createJourney } from './spaceport/journey.js'
 
 // Boot order: Bloxity SDK -> renderer -> Rapier (async wasm) -> airport (curb,
 // terminal, hall), crowd + queue, player body, HUD -> avatar (async) -> the
@@ -50,6 +60,42 @@ let lighting = null
 let renderer = null
 let postfx = null
 let fx = null
+
+// The lobby's waiting room (the first room) stands where the old curb was: everything the exterior
+// built inside its box is clipped away (materials clip the box: `clipIntersection`), its colliders there
+// are removed, and the old sliding doors are switched off. The ground slabs below the floor stay.
+function clearWaitingRoom(objs) {
+  const R = LOBBY.room
+  const m = 0.3
+  const box = [
+    new Plane().set({ x: -1, y: 0, z: 0 }, R.x0 - m),
+    new Plane().set({ x: 1, y: 0, z: 0 }, -(R.x1 + m)),
+    new Plane().set({ x: 0, y: 0, z: -1 }, R.z0 + 0.1),
+    new Plane().set({ x: 0, y: 0, z: 1 }, -(R.z1 + m)),
+    new Plane().set({ x: 0, y: -1, z: 0 }, AIRPORT.walkY + 0.005),
+    new Plane().set({ x: 0, y: 1, z: 0 }, -40),
+  ]
+  renderer.localClippingEnabled = true
+  const done = new Set()
+  for (const o of objs) {
+    o.traverse((n) => {
+      for (const mat of [n.material].flat()) {
+        if (!mat || done.has(mat)) continue
+        done.add(mat)
+        mat.clippingPlanes = box
+        mat.clipIntersection = true
+        mat.needsUpdate = true
+      }
+    })
+  }
+  const gone = []
+  physicsWorld.forEachCollider((c) => {
+    if (c.parent()) return
+    const p = c.translation()
+    if (p.y > 0.05 && p.x > R.x0 - m && p.x < R.x1 + m && p.z > R.z0 + 0.1 && p.z < R.z1 + m) gone.push(c)
+  })
+  for (const c of gone) physicsWorld.removeCollider(c, false)
+}
 
 function applySetting(key, value) {
   if (key === 'camera_sensitivity') setCameraSensitivity(value)
@@ -117,10 +163,24 @@ fx.setDensity(preset.particles)
 resize()
 createSky(scene)
 bloxity.loadingStep('Building the airport')
+const extBefore = new Set(scene.children)
 const exterior = buildExterior(scene, { lighting, fx })
+clearWaitingRoom(scene.children.filter((o) => !extBefore.has(o)))
+exterior.doors.disabled = true
+for (const p of exterior.doors.panels) p.visible = false
 const interior = buildInterior(scene)
 const secHall = buildSecurityHall(scene, { makeArrow: interior.makeArrow, pillSign: interior.pillSign })
 const gates = buildGates(scene, { makeArrow: interior.makeArrow, pillSign: interior.pillSign })
+bloxity.loadingStep('Building the spaceport')
+const lobby = buildLobby(scene)
+const site = buildLaunchSite(scene, { fx })
+const capsule = buildCapsule(scene)
+const space = buildSpaceView(scene)
+space.group.visible = false
+const planetSurface = buildPlanetSurface(scene)
+const music = createMusic()
+music.play('lobby')
+onAudioUnlocked(() => music.play('lobby'))
 const cabin = buildCabin(scene)
 const city = createCity(scene)
 const crowd = createCrowd(scene, 190)
@@ -148,7 +208,7 @@ queue.newFlight(store.data.dest)
 security = createSecurity({ scene, crowd, hall: secHall, interior, fx, hud, store, queue, onGates: (npc) => boarding.adopt(npc), remote })
 // Past security: the concourse + your gate (boarding.js), then the flight + destination (flight.js).
 let flight = null
-const boarding = createBoarding({ scene, crowd, gates, secHall, hud, store, queue, security, fx, onBoarded: () => flight.board(), remote })
+const boarding = createBoarding({ scene, crowd, gates, secHall, hud, store, queue, security, fx, onBoarded: () => journey.begin(queue.result), onReady: () => journey.ready(queue.result), remote, site })
 const headV = new Vector3()
 flight = createFlight({ scene, crowd, cabin, city, hud, store, queue, fx, botShare: () => remote.botShare(), seatTaken: (s) => remote.seatTaken(s), others: () => remote.actors([]), sayMe: (text, s) => crowd.say(owner, text, s), shake: (a, d) => trolls.shake(a, d), headPos: (out) => {
   // your head (the neck pivot) in world space, for the food on its way to your mouth
@@ -181,9 +241,173 @@ const jobs = createJobs({ scene, crowd, fx, hud, trolls, tools, queue, security,
 // Checkpoint guards + laser barriers: no security before check-in, no lanes before your turn, no gates before security.
 const guards = createGuards({ scene, crowd, fx, hud, store, queue, security, boarding, flight, trolls, isPlaying, remote })
 const lineBlockers = createLineBlockers() // people in lines are solid: no walking through to cut ahead
+// The rocket trip: walkway -> elevator -> passenger deck -> blast off -> space -> planet -> home.
+const LOBBY_SPAWN = SPAWN // the waiting room (the first room)
+// The lobby's EXIT door (east wall): boarding opens -> walk out to the outdoor boarding line.
+const EXIT_DOOR = { x: 28.6, z: -15.5 }
+const exitMarker = new Group()
+{
+  const a = interior.makeArrow('#7dff8a')
+  a.position.y = 2.6
+  const sgn = interior.pillSign('EXIT TO ROCKET')
+  sgn.position.y = 4.6
+  exitMarker.add(a, sgn)
+  exitMarker.position.set(EXIT_DOOR.x, AIRPORT.walkY, EXIT_DOOR.z)
+  exitMarker.visible = false
+  scene.add(exitMarker)
+}
+// Not an airport any more: the doorway to the old security hall is walled off with a lobby panel (the
+// front entrance now opens into the lobby's waiting room).
+{
+  const wallMat = new MeshStandardMaterial({ color: '#8f8ff0', roughness: 0.7 })
+  const trim = new MeshStandardMaterial({ color: '#4a52c8', roughness: 0.6 })
+  const panel = (w, h, d, x, y, z) => {
+    const m = new Mesh(new BoxGeometry(w, h, d), wallMat)
+    m.position.set(x, y, z)
+    m.receiveShadow = true
+    scene.add(m)
+    const b = new Mesh(new BoxGeometry(w + 0.02, 0.9, d + 0.02), trim)
+    b.position.set(x, AIRPORT.walkY + 0.45, z)
+    scene.add(b)
+    solidBox(w / 2, h / 2, d / 2 + 0.1, x, y, z)
+  }
+  panel(0.3, 5, 5.6, 29.55, AIRPORT.walkY + 2.5, -33)
+}
+// Where the others in the outdoor boarding line stand: real passengers ahead of you on the walkway.
+const ahead = []
+function othersAhead() {
+  ahead.length = 0
+  remote.actors(ahead)
+  let n = 0
+  for (const a of ahead) if (Math.abs(a.x - site.pad.x) < 2.5 && a.z < player.position.z - 0.5 && a.z > -140) n++
+  return Math.min(n, 30)
+}
+const journey = createJourney({ scene, hud, fx, store, camera, exitDoor: EXIT_DOOR, exitMarker, othersAhead, shake: (a, d) => trolls.shake(a, d), music, capsule, space, planet: planetSurface, site, lighting, getPlayerName: () => playerName(), onHome: () => {
+  queue.resetTrip()
+  boarding.reset()
+  security.reset()
+  guards.reset()
+  hud.boardingPass(null)
+  hud.entryPass(false)
+  placePlayer(LOBBY_SPAWN, Math.PI)
+} })
+// The shopkeeper behind the Store counter and the hammer pedestal (walk up to them).
+const shopkeeper = crowd.add({ x: lobby.shop.x, z: lobby.shop.z, y: AIRPORT.walkY, yaw: lobby.shop.yaw, mode: 'type', bag: null, hat: true, shirt: '#7a3fe0', arms: '#7a3fe0', pants: '#2a1a55', hatColor: '#ff4fd8', name: 'shop' })
+const near = { shop: false, hammer: false }
+function lobbyInteractions() {
+  const p = player.position
+  const inShop = Math.hypot(p.x - lobby.shop.front.x, p.z - lobby.shop.front.z) < lobby.shop.radius
+  if (inShop && !near.shop) {
+    hud.openShop('passes')
+    if (shopkeeper) crowd.say(shopkeeper, 'Welcome to the Store! Everything costs coins.', 3)
+    sfx('chime')
+  }
+  near.shop = inShop
+  const h = lobby.hammer
+  const onPad = Math.hypot(p.x - h.x, p.z - h.z) < h.r + 0.9
+  if (onPad && !near.hammer) {
+    if (store.ownsForGood('banHammer')) hud.toast('You own the Ban Hammer! Find it in your hotbar.')
+    else hud.confirm('Ban Hammer (OP)', 1800, () => {
+      store.own('passes', 'banHammer')
+      sfx('fanfare')
+      hud.big('BAN HAMMER UNLOCKED!', 'gold', 1.8)
+      fx.sparkle(h.x, AIRPORT.walkY + 2.5, h.z, { count: 50, color: '#5ad8ff', speed: 6, up: 4 })
+      tools.refresh()
+      lobby.hammer.setOwned(true)
+    }, 'One bonk sends anyone back to the entrance. Yours to keep!')
+  }
+  near.hammer = onPad
+}
+lobby.hammer.setOwned(store.ownsForGood('banHammer'))
+// Walk into a lobby bench seat to sit (move / jump to get up): waiting for boarding.
+function lobbySeats() {
+  if (seating.active || seating.cooldown > 0 || player.auto || player.frozen) return
+  const p = player.position
+  for (const s of lobby.seats) {
+    if (Math.hypot(p.x - s.seat.x, p.z - s.seat.z) < 0.55) {
+      sit(s.seat, s.stand)
+      break
+    }
+  }
+}
+// The alien scan + "Approved!" right after the desk (it replaces the old airport security hall).
+const alien = { t: -1, last: 'off' }
+function alienScan(dt) {
+  if (queue.mode === 'checked' && alien.last !== 'checked' && security.mode === 'off') {
+    alien.t = 0
+    player.frozen = true
+    hud.headline('SCANNING FOR ALIENS...', 'Hold still, astronaut!', 'cyan', 0)
+    sfx('beep', { vol: 0.2, f: 1400 })
+  }
+  alien.last = queue.mode
+  if (alien.t < 0) return
+  alien.t += dt
+  const p = player.position
+  // a rising ring of scanner light
+  if (alien.t < 2.4 && Math.random() < 0.8) {
+    const a = Math.random() * Math.PI * 2
+    fx.sparkle(p.x + Math.cos(a) * 0.9, p.y + ((alien.t * 1.6) % 2.4), p.z + Math.sin(a) * 0.9, { count: 2, color: '#3dff7a', speed: 0.6, up: 0.4, grav: 0, life: 0.5, size: 0.3 })
+  }
+  if (alien.t > 0.8 && !alien.b1) {
+    alien.b1 = true
+    hud.headline('SCANNING FOR ALIENS...', 'beep boop', 'cyan', 0)
+    sfx('beep', { vol: 0.2, f: 1800 })
+  }
+  if (alien.t > 2.4 && !alien.ok) {
+    alien.ok = true
+    hud.headline('APPROVED!', 'Grab a seat while your rocket fuels', 'green', 3)
+    sfx('scanOk', { vol: 0.5 })
+    sfx('fanfare')
+    fx.confetti(p.x, p.y + 2, p.z, 40)
+    fx.sparkle(p.x, p.y + 1.5, p.z, { count: 40, color: '#5aff7a', speed: 5, up: 3 })
+    security.clearNow()
+    player.frozen = false
+  }
+  if (alien.t > 3) {
+    alien.t = -1
+    alien.b1 = alien.ok = false
+  }
+}
+let boardT = 0
+function refreshBoards(dt) {
+  if ((boardT -= dt) > 0) return
+  boardT = 5
+  const me = playerName()
+  lobby.boards[0].setRows('Most Coins', [{ name: me, value: Math.floor(store.coins) }])
+  lobby.boards[1].setRows('Most Launches', [{ name: me, value: store.data.stats.launches || 0 }])
+}
+// Sabotage: banana peels down your line; everyone ahead slips (bots here, real players on their own screens).
+function sabotage() {
+  const kind = queue.inLine ? 'checkin' : security.inLine ? 'security' : boarding.inLine ? 'boarding' : journey.inLine ? 'rocket' : ''
+  if (!kind) return hud.toast('Join a line first!')
+  store.stat('sabotages')
+  sfx('slip')
+  hud.big('SABOTAGE!', 'gold', 1.4)
+  const p = player.position
+  const ahead = []
+  for (const src of lineSources) src.lineNpcs?.(ahead, true)
+  for (const n of ahead) {
+    if (!n || Math.hypot(n.x - p.x, n.z - p.z) > 18) continue
+    n.ko = 1
+    n.koT = 2.2
+    fx.sparkle(n.x, AIRPORT.walkY + 0.4, n.z, { count: 8, color: '#ffe14d', speed: 3, up: 3 })
+  }
+  for (let i = 0; i < 10; i++) fx.sparkle(p.x + (Math.random() - 0.5) * 8, AIRPORT.walkY + 0.3, p.z + (Math.random() - 0.5) * 8, { count: 2, color: '#ffe14d', speed: 2, up: 2 })
+  sendTroll('sabotage', kind)
+}
+function sabotaged({ from, text }) {
+  const kind = queue.inLine ? 'checkin' : security.inLine ? 'security' : boarding.inLine ? 'boarding' : journey.inLine ? 'rocket' : ''
+  if (!kind || kind !== text) return
+  player.stun = 1.6
+  sfx('slip')
+  trolls.shake(0.2, 0.5)
+  hud.big('SLIPPED!', 'gold', 1.2)
+  hud.toast(`${from} threw banana peels down the line!`)
+  fx.sparkle(player.position.x, player.position.y + 0.4, player.position.z, { count: 14, color: '#ffe14d', speed: 3, up: 3 })
+}
 const lineSources = [queue, security, boarding]
 let idleToast = false
-onTrolled(tools.receive)
+onTrolled((m) => (m.id === 'sabotage' ? sabotaged(m) : tools.receive(m)))
 initNet()
 
 function onAction(name, arg) {
@@ -194,10 +418,62 @@ function onAction(name, arg) {
     case 'adCoins':
       return watchAdForCoins()
     case 'skipLine':
+      if (journey.inLine) {
+        if (arg === 'free') {
+          store.set('freeSkips', Math.max(0, store.data.freeSkips - 1))
+          hud.refreshSkips()
+        }
+        journey.skipLine()
+        return
+      }
+      if (arg === 'free') {
+        const inAny = queue.inLine || security.inLine || boarding.inLine
+        if (!inAny) return hud.toast('Join the line first!')
+        store.set('freeSkips', Math.max(0, store.data.freeSkips - 1))
+        hud.refreshSkips()
+      }
       if (boarding.mode === 'line') boarding.skipLine()
       else if (security.mode === 'line') security.skipLine()
       else if (!queue.skipLine()) hud.toast('Join the line first!')
       return
+    case 'resetAvatar': {
+      if (journey.busy() || alien.t >= 0) return hud.toast('Hold on tight! You can reset once you land.')
+      if (queue.inLine || security.inLine || boarding.inLine) return hud.toast("You're in line! Step out of the line first.")
+      if (queue.mode === 'desk' || queue.mode === 'turn') return hud.toast("It's your turn at the desk!")
+      if (seating.active) standUp()
+      const spot = journey.resetSpot() ?? LOBBY_SPAWN
+      placePlayer(spot, spot.yaw ?? Math.PI)
+      fx.puff(spot.x, (spot.y ?? 0.2) + 1, spot.z, { count: 16, color: '#ff9af0', size: 0.8, spread: 0.8, life: 0.9 })
+      fx.sparkle(spot.x, (spot.y ?? 0.2) + 1.5, spot.z, { count: 20, color: '#ff4fd8', speed: 4, up: 3 })
+      sfx('sparkleUp')
+      return
+    }
+    case 'canSkipToEnd':
+      if (!isPlaying()) return false
+      if (!journey.canSkipToEnd()) {
+        hud.toast("You're almost there already!")
+        return false
+      }
+      if (store.data.skipAlls > 0) {
+        store.set('skipAlls', store.data.skipAlls - 1)
+        hud.toast('Used your free SKIP ALL!')
+        onAction('skipToEnd')
+        return false
+      }
+      return true
+    case 'skipToEnd':
+      if (seating.active) standUp()
+      player.auto = null
+      journey.skipToEnd()
+      return
+    case 'canSabotage':
+      if (!(queue.inLine || security.inLine || boarding.inLine || journey.inLine)) {
+        hud.toast('Join a line first, then sabotage it!')
+        return false
+      }
+      return true
+    case 'sabotage':
+      return sabotage()
     case 'canBoard':
       if (flight.active) {
         hud.toast("You're already on your trip!")
@@ -311,16 +587,16 @@ function applyHat() {
 
 // The carry-on backpack: one worn on the avatar's back, and a loose copy that rides the
 // security tray, sits on the search table and flies back (security.js drives it).
-const backpack = { worn: makeBackpack(), loose: makeBackpack(), on: true }
+// Rocket game: no bag on the player (the reference has none), so it stays off for good.
+const backpack = { worn: makeBackpack(), loose: makeBackpack(), on: false }
 backpack.loose.visible = false
 scene.add(backpack.loose)
 security.setPack({
   mesh: backpack.loose,
   worn: () => backpack.on,
-  setWorn(on) {
-    backpack.on = on
-    backpack.worn.visible = on
-    if (!on) backpack.loose.visible = true
+  setWorn() {
+    backpack.on = false
+    backpack.worn.visible = false
   },
 })
 
@@ -371,8 +647,8 @@ bloxity.onRespawnRequest(respawn)
 // --- Multiplayer + Bloxity platform features ---------------------------------------------------
 // Where you are, for who the other passengers see (the cabin is shared by all flights, the city is per destination).
 function myScene() {
-  const zone = flight?.inCabin() ? 'cabin' : flight?.inCity() ? 'city' : 'airport'
-  return { zone, dest: queue?.destIndex ?? 0 }
+  const zone = journey?.active() ? journey.zone() : flight?.inCabin() ? 'cabin' : flight?.inCity() ? 'city' : 'airport'
+  return { zone, dest: zone === 'city' && journey?.active() ? journey.planetIndex() : queue?.destIndex ?? 0 }
 }
 // What the others see of you (net.js sends what changed).
 setPresenceSource(() => {
@@ -473,11 +749,18 @@ function startGameplay() {
   player.frozen = false
   hud.setMode('play')
   blend = 0
+  if (!cutscene) {
+    // Opening: a crane shot high in the lobby that swoops down behind you.
+    camera.position.set(SPAWN.x + 7, SPAWN.y + 7.2, SPAWN.z + 3)
+    camera.lookAt(SPAWN.x - 1.5, SPAWN.y + 1.5, SPAWN.z - 12)
+    camera.fov = 60
+  }
   blendFrom.pos.copy(camera.position)
   blendFrom.quat.copy(camera.quaternion)
   blendFrom.fov = camera.fov
-  sfx('chime')
-  fx.sparkle(0, AIRPORT.walkY + 3, AIRPORT.facadeZ + 1, { count: 30, color: '#7cf0ff', speed: 5, up: 3 })
+  sfx('sparkleUp')
+  hud.headline("DON'T MISS YOUR ROCKET!", 'Line up, check in and blast off to a mystery planet!', 'gold', 4)
+  fx.sparkle(SPAWN.x, SPAWN.y + 2, SPAWN.z, { count: 40, color: '#7cf0ff', speed: 5, up: 3 })
 }
 if (!cutscene) startGameplay()
 
@@ -586,6 +869,7 @@ function tick(dt, draw = true) {
   // Bloxity emote on top of the pose; moving (or sitting down) stops it.
   if (emote.apply(avatar, animator, dt, seated || security.pose ? 99 : owner.speed + (animIn.grounded ? 0 : 99))) sendEmote('')
   suitcase.update(dt, owner)
+  suitcase.root.visible = false // no suitcases at a spaceport
   if (seated) seatCamera() // the avatar is placed; the camera may orbit another point (cabin aisle)
 
   // Footsteps + landing thump from the avatar's real motion.
@@ -622,7 +906,8 @@ function tick(dt, draw = true) {
     powers.update(dt, t)
     jobs.update(dt) // Be Security / Be Pilot (before the camera: the jet moves; before tools: they may pin passengers)
     // Camera: a gate / flight cutscene drives it; otherwise the chase cam, blended in after a cutscene.
-    const directed = jobs.camera(camera) || boarding.camera(camera) || flight.camera(camera, dt)
+    journey.update(dt)
+    const directed = jobs.camera(camera) || boarding.camera(camera) || journey.camera(camera) || flight.camera(camera, dt)
     if (directed) {
       wasDirected = true
       updateCamera(chaseCam, dt)
@@ -642,15 +927,27 @@ function tick(dt, draw = true) {
       camera.fov = blendFrom.fov + (chaseCam.fov - blendFrom.fov) * e
       camera.updateProjectionMatrix()
     }
+    // Warp speed widens the view.
+    if (journey.fov.add > 0.01 && !directed) {
+      camera.fov += journey.fov.add
+      camera.updateProjectionMatrix()
+    }
     // Prompts + markers follow where you are and what you're doing.
-    const inside = player.position.z < AIRPORT.facadeZ - 0.4
-    const free = queue.mode === 'free' && !flight.active
-    interior.doorMarker.visible = !inside && free
-    interior.queueMarker.visible = free
-    const sp = flight.active ? { prompt: null, hint: null } : boarding.prompts() ?? (queue.mode === 'checked' ? security.prompts() : null)
+    const free = queue.mode === 'free' && !flight.active && !journey.active()
+    interior.doorMarker.visible = false
+    interior.queueMarker.visible = false
+    lobby.lineUp.setVisible(free)
+    if (!journey.active() || journey.inLobby()) {
+      lobbyInteractions()
+      lobbySeats()
+    }
+    alienScan(dt)
+    refreshBoards(dt)
+    store.addPlay(dt / 60)
+    const sp = flight.active || journey.active() ? { prompt: null, hint: null } : boarding.prompts() ?? (queue.mode === 'checked' ? security.prompts() : null)
     if (sp) setPrompt(seated ? null : sp.prompt)
     else if (!free) setPrompt(null)
-    else setPrompt(inside ? 'Join the queue!' : 'Run inside and check in!')
+    else setPrompt('Line up for the rocket!')
     hud.hint(sp?.hint ?? null)
     // Skipping a step (security before check-in, the lanes before your turn, the gates before security)
     // is stopped by the checkpoint guards + barriers (guards.js, updated below).
@@ -660,7 +957,7 @@ function tick(dt, draw = true) {
   }
 
   // Indoor / outdoor ambience.
-  const inHall = flight.indoor() || inGateArea(owner.x, owner.z) || inLounge(owner.x, owner.z) || (!flight.inCity() && owner.z < AIRPORT.facadeZ - 0.5 && owner.x > AIRPORT.hall.x0 && owner.x < SECURITY.hall.x1) ? 1 : 0
+  const inHall = flight.indoor() || inGateArea(owner.x, owner.z) || inLounge(owner.x, owner.z) || (!flight.inCity() && ((owner.z < AIRPORT.facadeZ - 0.5 && owner.x > AIRPORT.hall.x0 && owner.x < SECURITY.hall.x1) || inWaitingRoom(owner.x, owner.z))) ? 1 : 0
   const nextIndoor = indoor + (inHall - indoor) * Math.min(1, dt * 2)
   if (Math.abs(nextIndoor - indoor) > 0.01 || (inHall && indoor < 0.99) || (!inHall && indoor > 0.01)) setIndoor(nextIndoor)
   indoor = nextIndoor
@@ -673,7 +970,7 @@ function tick(dt, draw = true) {
   security.actors(actors)
   remote.actors(actors)
   if (blend >= 0) security.update(dt, t, camera)
-  if (blend >= 0) boarding.update(dt, t, camera)
+  if (blend >= 0 && !journey.active()) boarding.update(dt, t, camera)
   if (blend >= 0) guards.update(dt, t, camera) // checkpoint guards + barriers: no skipping a step
   if (blend >= 0) flight.update(dt)
   if (blend >= 0) tools.update(dt) // pins NPCs, so before crowd.update
@@ -683,6 +980,8 @@ function tick(dt, draw = true) {
   crowd.update(dt, camera)
   exterior.update(dt, t, { actors, camera })
   interior.update(dt, t)
+  lobby.update(dt, t, actors)
+  site.update(dt, t)
   fx.setViewport(viewH, camera)
   fx.update(dt)
 
@@ -714,5 +1013,5 @@ if (import.meta.env.DEV) {
     for (let k = 0; k < seconds / step - 1; k++) tick(step, false)
     tick(step, true)
   }
-  window.__game = { advance, remote, player, scene, renderer, camera, postfx, bodies: bodyCount, toggleMode, teleport, queue, security, crowd, store, hud, powers, tools, jobs, trolls, net, boarding, flight, gates, cabin, city, guards, seating, standUp, setCameraYaw, get cutscene() { return cutscene } }
+  window.__game = { journey, lobby, site, capsule, space, planetSurface, music, advance, remote, player, scene, renderer, camera, postfx, bodies: bodyCount, toggleMode, teleport, queue, security, crowd, store, hud, powers, tools, jobs, trolls, net, boarding, flight, gates, cabin, city, guards, seating, standUp, setCameraYaw, get cutscene() { return cutscene } }
 }

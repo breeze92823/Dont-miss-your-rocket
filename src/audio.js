@@ -790,3 +790,13 @@ export function updateAmbience(dt) {
 export function registerSfx(name, build) {
   SFX[name] = (o) => build({ now, out, tone, noise }, o)
 }
+
+// Raw access for modules that build their own loops (spaceport/sounds.js: music + rocket roar).
+// null until the context exists; `loops` is the bus loops feed (under the master / mute).
+export function audioParts() {
+  return A.ctx ? { ctx: A.ctx, loops: A.loops, noise: A.noise, live: live() && !muted } : null
+}
+// The airport ambience bed off (in the rocket / on a planet) or back on.
+export function quietAmbience(on) {
+  if (A.amb) A.amb.gain.setTargetAtTime(on ? 0 : 1, A.ctx.currentTime, 0.6)
+}

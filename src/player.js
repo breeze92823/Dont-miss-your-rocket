@@ -19,6 +19,10 @@ export const player = {
   dims: { ...PLAYER_DIMS },
   frozen: false, // cutscene: the body ignores input and stays put
   boost: { speed: 1, jump: 1 },
+  killY: null, // override of PHYSICS.killY (a planet curves far below y 0)
+  respawnAt: null, // { x, y, z, yaw } override of SPAWN for falls / Respawn (the planet's landing pad)
+  gravityK: 1, // planet gravity (spaceport/journey.js): 0.35 on the moon = floaty jumps
+  push: { x: 0, z: 0 }, // extra horizontal velocity (wind, black-hole pull, slippery ice)
   tired: false, // out of breath on board (rules.js): no sprinting // food effects on board (inflight.js): walk / sprint and jump multipliers
   stun: 0, // s left knocked back (guards.js shove): input ignored, the knock-back velocity glides out
   auto: null, // { x, z, speed, face? }: autopilot walks to this point (queue, check-in desk)
@@ -63,7 +67,9 @@ export function resetPlayer(spawn = SPAWN, facing = SPAWN_FACING) {
 }
 
 export function respawn() {
-  resetPlayer()
+  const at = player.respawnAt
+  if (at) resetPlayer({ x: at.x, y: at.y, z: at.z }, at.yaw ?? SPAWN_FACING)
+  else resetPlayer()
   syncYawToPlayer()
 }
 
@@ -144,10 +150,10 @@ function step(dt) {
   }
   jumpQueued = Math.max(0, jumpQueued - dt)
 
-  player.velocity.y += PHYSICS.gravity * dt
+  player.velocity.y += PHYSICS.gravity * player.gravityK * dt
   if (player.grounded && !jumped && player.velocity.y < -2) player.velocity.y = -2 // stay pressed to slopes
 
-  const desired = { x: player.velocity.x * dt, y: player.velocity.y * dt, z: player.velocity.z * dt }
+  const desired = { x: (player.velocity.x + player.push.x) * dt, y: player.velocity.y * dt, z: (player.velocity.z + player.push.z) * dt }
   controller.computeColliderMovement(collider, desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
   const moved = controller.computedMovement()
   player.grounded = !jumped && controller.computedGrounded()
@@ -165,7 +171,7 @@ function step(dt) {
   player.position.y = next.y - HALF
   player.position.z = next.z
 
-  if (player.position.y < PHYSICS.killY) {
+  if (player.position.y < (player.killY ?? PHYSICS.killY)) {
     respawn()
     return
   }

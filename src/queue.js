@@ -86,10 +86,10 @@ export function createQueue({ scene, crowd, interior, fx, suitcase, hud, store, 
   const line = [] // front first: { npc } or { player: true }, each with .s
   const walkers = [] // NPCs on a free route: { npc, route, i, speed, done }
   const serving = [] // { npc, desk, t, dur, kg, step }
-  const agents = desks.map((d) => {
-    const a = crowd.add({ x: d.agent.x, z: d.agent.z, y: Y, yaw: 0, mode: 'type', bag: null, hat: true, shirt: '#1b2a52', arms: '#1b2a52', pants: '#1b2233', hatColor: '#1b2a52', name: 'agent' })
-    return a
-  })
+  // Captain Cosmo (interior.js builds his space suit; `host` carries his mode + speech spot).
+  const agents = desks.map((d) => d.host)
+  // The way from the head of the line to a desk's spot (straight on for Cosmo's pad).
+  const deskRoute = (desk) => [...(desk.via ?? []), { x: desk.cust.x, z: desk.cust.z }]
 
   // Belt bags for NPC check-ins (simple merged shapes, one draw each, pooled).
   const strip = (g) => (g.index ? g.toNonIndexed() : g)
@@ -163,7 +163,7 @@ export function createQueue({ scene, crowd, interior, fx, suitcase, hud, store, 
 
   function startServe(npc, desk) {
     desk.busy = true
-    walk(npc, [{ x: 12, z: -34.2 }, { x: desk.cust.x, z: -35.6 }, { x: desk.cust.x, z: desk.cust.z }], 2.8, () => {
+    walk(npc, deskRoute(desk), 2.8, () => {
       serving.push({ npc, desk, t: 0, dur: rr(QUEUE.serveTime), kg: 6 + Math.random() * 17, step: 0 })
     })
   }
@@ -183,7 +183,7 @@ export function createQueue({ scene, crowd, interior, fx, suitcase, hud, store, 
 
   const sd = QUEUE.securityDoor
   function leaveToSecurity(npc, desk) {
-    walk(npc, [{ x: desk.cust.x, z: -35.8 }, { x: 25.5, z: sd.z + 0.6 }, { x: sd.x - 2, z: sd.z }], 3.2, () => (toSecurity ? toSecurity(npc) : crowd.remove(npc)))
+    walk(npc, [{ x: desk.cust.x + 1.6, z: desk.cust.z }, { x: 25.5, z: sd.z + 0.6 }, { x: sd.x - 2, z: sd.z }], 3.2, () => (toSecurity ? toSecurity(npc) : crowd.remove(npc)))
   }
 
   // --- HUD sync --------------------------------------------------------------------------------
@@ -226,7 +226,7 @@ export function createQueue({ scene, crowd, interior, fx, suitcase, hud, store, 
     hud.setLine(null)
     hud.big('YOUR TURN!', 'gold', 1.6)
     sfx('fanfare')
-    state.route = viaRoute ? [{ x: 12, z: -34.2 }, { x: desk.cust.x, z: -35.6 }, { x: desk.cust.x, z: desk.cust.z }] : [{ x: desk.cust.x, z: desk.cust.z }]
+    state.route = viaRoute ? deskRoute(desk) : [{ x: desk.cust.x, z: desk.cust.z }]
     // Called from 2nd / 3rd place: up the last lane to the head of the line first.
     if (fromBack) state.route.unshift(at(TOTAL, {}))
   }
@@ -260,6 +260,7 @@ export function createQueue({ scene, crowd, interior, fx, suitcase, hud, store, 
       d.busy = false
       state.mode = 'checked'
       state.result = result
+      store.stat?.('checkins')
       player.auto = null
       hud.status(null)
       hud.big('CHECKED IN!', 'green', 1.8)

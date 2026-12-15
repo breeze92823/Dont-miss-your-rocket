@@ -511,6 +511,11 @@ export function createSecurity({ scene, crowd, hall, interior, fx, hud, store, q
       hud.big('FAST TRACK!', 'gold', 1.4)
       return true
     },
+    // Rocket game: the alien scan at the check-in desk replaces the security hall.
+    clearNow() {
+      if (state.mode === 'line') leaveLine()
+      state.mode = 'cleared'
+    },
     reset() {
       if (state.mode === 'line') leaveLine()
       state.mode = 'off'
@@ -521,10 +526,9 @@ export function createSecurity({ scene, crowd, hall, interior, fx, hud, store, q
     prompts() {
       const pp = player.position
       if (queue.mode !== 'checked') return null
-      if (state.mode === 'cleared') return { prompt: 'Head to the gates!', hint: null }
+      if (state.mode === 'cleared') return { prompt: 'Grab a seat while the rocket fuels!', hint: null }
       if (state.mode === 'free' || state.mode === 'off') {
-        if (inHall(pp.x, pp.z)) return { prompt: 'Walk to the queue!', hint: 'Walk to the line to join it!' }
-        return { prompt: 'Head to security! →', hint: null }
+        return { prompt: null, hint: null } // the alien scan at the desk runs on its own (main.js)
       }
       return { prompt: null, hint: null }
     },

@@ -1171,28 +1171,28 @@ export function buildGates(scene, { makeArrow, pillSign }) {
   const RO = G.rotunda
   cyl(S, RO.r, RO.r, 0.06, M.bellows, RO.x, Y + 0.03, RO.z, 32)
   // corrugated outer wall (ribs texture, UVs in 2 m tiles), a pale inner wall, a skirt and a roof ring
-  const arc = Math.PI * 2 - 0.7
-  const rwg = new CylinderGeometry(RO.r + 0.1, RO.r + 0.1, 3.6, 32, 1, true, 0.35, arc)
-  {
+  // Two half walls: open to the south (the gate door) and to the north (the walkway to the launch pad).
+  const arc = Math.PI - 0.7
+  for (const a0 of [0.35, Math.PI + 0.35]) {
+    const rwg = new CylinderGeometry(RO.r + 0.1, RO.r + 0.1, 3.6, 16, 1, true, a0, arc)
     const uv = rwg.attributes.uv
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * arc * (RO.r + 0.1)) / 2, (uv.getY(i) * 3.6) / 2)
+    const rw = new Mesh(rwg, M.ribs)
+    rw.position.set(RO.x, Y + 1.8, RO.z)
+    S.add(rw)
+    const rwi = new Mesh(new CylinderGeometry(RO.r, RO.r, 3.4, 16, 1, true, a0, arc), new MeshStandardMaterial({ color: '#e9ecf1', roughness: 0.6, side: 1 }))
+    rwi.position.copy(rw.position)
+    S.add(rwi)
+    put(S, new CylinderGeometry(RO.r + 0.16, RO.r + 0.2, 0.3, 16, 1, true, a0, arc), M.bellows, RO.x, Y + 0.15, RO.z)
   }
-  const rw = new Mesh(rwg, M.ribs)
-  rw.position.set(RO.x, Y + 1.8, RO.z)
-  S.add(rw)
-  const rwi = new Mesh(new CylinderGeometry(RO.r, RO.r, 3.4, 32, 1, true, 0.35, arc), new MeshStandardMaterial({ color: '#e9ecf1', roughness: 0.6, side: 1 }))
-  rwi.position.copy(rw.position)
-  S.add(rwi)
-  put(S, new CylinderGeometry(RO.r + 0.16, RO.r + 0.2, 0.3, 32, 1, true, 0.35, arc), M.bellows, RO.x, Y + 0.15, RO.z)
   cyl(S, RO.r + 0.2, RO.r + 0.2, 0.3, M.jetbridge, RO.x, Y + 3.75, RO.z, 32)
   put(S, new TorusGeometry(RO.r + 0.2, 0.06, 6, 32).rotateX(Math.PI / 2), M.black, RO.x, Y + 3.6, RO.z)
   put(S, new CylinderGeometry(0.5, 0.5, 0.04, 16), M.light, RO.x, Y + 3.58, RO.z) // ceiling light
   for (let a = 0; a < 16; a++) {
     const ang = (a / 16) * Math.PI * 2
-    if (Math.abs(Math.sin(ang / 2)) < 0.2) continue
+    if (Math.abs(Math.sin(ang / 2)) < 0.2 || Math.abs(Math.cos(ang / 2)) < 0.2) continue
     solidBox(0.5, 2, 0.3, RO.x + Math.sin(ang) * (RO.r + 0.35), Y + 2, RO.z + Math.cos(ang) * (RO.r + 0.35), ang)
   }
-  solidBox(1.6, 2, 0.2, RO.x, Y + 2, RO.z - RO.r - 0.3)
   // Tunnel: from the rotunda (north side) to the plane's front door, rising to its sill.
   const PL = G.plane
   const sill = PL.y + Y - 1.05
@@ -1255,6 +1255,7 @@ export function buildGates(scene, { makeArrow, pillSign }) {
   const bb = bake(bc, true)
   bb.traverse((o) => o.isMesh && (o.receiveShadow = true))
   bridge.add(bb)
+  bridge.visible = false // no jet bridge at a rocket gate: the walkway leads on to the launch pad
   scene.add(bridge)
   const bridgeLight = glowSprite('#ffb02e', 1.2)
   bridgeLight.position.set(0, sill + 3.6, -tl + 0.6)
@@ -1624,37 +1625,8 @@ export function buildGates(scene, { makeArrow, pillSign }) {
   const loungeDoor = addFixed(RAPIER.ColliderDesc.cuboid(0.15, 1.8, LG.doorW / 2), { x: LG.x1 + 0.1, y: Y + 1.8, z: LG.doorZ })
   const bouncerSpot = { x: LG.x1 + 1.0, z: LG.doorZ, yaw: Math.PI / 2, aside: { x: LG.x1 + 1.1, z: LG.doorZ - 1.0 } }
 
-  // --- Apron, markings, a taxiway + runway; neighbours' jet bridges -------------------------------------
-  flat(S, 40, 320, -240, HL.zN - 0.4, Y + 0.002, M.apron, 0)
-  flat(S, -60, 420, -205, -175, Y + 0.004, M.asphalt, 0) // runway
-  for (let x = -40; x < 410; x += 18) flat(S, x, x + 9, -190.4, -189.6, Y + 0.006, M.paintWhite, 0)
-  for (const z of [-176.2, -203.8]) flat(S, -60, 420, z - 0.25, z + 0.25, Y + 0.006, M.paintWhite, 0)
-  // lead-in line to your gate + a stop bar; the taxi line along the apron
-  flat(S, 40, 320, G.plane.z - 0.12, G.plane.z + 0.12, Y + 0.006, M.yellow, 0)
-  flat(S, 40, 320, -118.12, -117.88, Y + 0.006, M.yellow, 0)
-  flat(S, bx - 6.5, bx - 6.2, G.plane.z - 3, G.plane.z + 3, Y + 0.007, M.red, 0)
-  for (const [x0, x1, z0, z1] of [[130, 190, -71.5, -71.2], [196, 256, -71.5, -71.2], [64, 124, -71.5, -71.2]]) flat(S, x0, x1, z0, z1, Y + 0.006, M.red, 0)
-  // The neighbours' static jet bridges (baked with everything else): corrugated tunnel, rounded roof,
-  // a framed window band, a drive leg on a wheeled bogie.
-  const NB_TUNNEL = tiledBoxGeo(2.8, 3, 14, 2)
-  const NB_ROOF = rbox(3.0, 0.26, 14.1, 0.1, 1)
-  const NB_GLASS = new BoxGeometry(0.04, 0.7, 13.4)
-  const NB_TRIM = rbox(0.16, 0.06, 13.6, 0.02, 1)
-  const NB_TYRE = tyreGeo(0.34, 0.28)
-  for (const nx of [226, 68]) {
-    const x = nx - 12.6
-    const z = G.plane.z + 10
-    put(S, NB_TUNNEL, M.ribs, x, Y + 2.4, z)
-    put(S, NB_ROOF, M.jetbridge, x, Y + 4.0, z)
-    for (const s of [-1, 1]) {
-      put(S, NB_GLASS, M.doorGlass, x + s * 1.41, Y + 2.7, z)
-      for (const y of [2.32, 3.08]) put(S, NB_TRIM, M.black, x + s * 1.42, Y + y, z)
-      put(S, pole(0.15, 0.8, Y + 0.95, 10), M.chrome, x + s * 1.0, 0, z - 4)
-      for (const dz of [-0.32, 0.32]) put(S, NB_TYRE, M.tyre, x + s * 1.15, 0.34, z - 4 + dz)
-    }
-    put(S, rbox(2.8, 0.4, 0.9, 0.08, 1), M.black, x, 0.75, z - 4)
-    put(S, new BoxGeometry(2.82, 0.07, 0.92), M.yellow, x, 0.62, z - 4)
-  }
+  // (The apron, runway and the neighbours' jet bridges are gone: the desert launch site of
+  // spaceport/launchSite.js lies north of the gate now.)
 
   const baked = bake(S, false)
   const casters = [M.seat, M.black, M.white, M.chrome, M.leather, M.woodDark, M.bush, M.bush2, M.jetbridge, M.velvet, M.ribs, M.gold, M.pot]
@@ -1672,13 +1644,6 @@ export function buildGates(scene, { makeArrow, pillSign }) {
   jet.root.visible = false
   scene.add(jet.root)
   const neighbours = []
-  for (const nx of [226, 68]) {
-    const j = makeJet()
-    j.root.rotation.y = -Math.PI / 2
-    j.root.position.set(nx, Y + G.plane.y, G.plane.z)
-    scene.add(j.root)
-    neighbours.push(j)
-  }
 
   // --- Queue marker + join pad --------------------------------------------------------------------------
   const marker = new Group()
