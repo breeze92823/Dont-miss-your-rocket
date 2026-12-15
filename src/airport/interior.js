@@ -1,9 +1,7 @@
-// The check-in hall behind the entrance: glossy white tile floor, navy panel
-// walls with blue glass above, a queue carpet with stanchions and belts, a
-// row of check-in desks (screen, scale with a live kg read-out, conveyor belt
-// into the wall), departure boards, hanging signs, seating, and the floating
-// "QUEUE HERE" marker. Static parts are baked (one mesh per material); the
-// repeated bits (stanchion parts, rollers, seats) share geometry before baking.
+// The rocket lobby's hall floor + furniture under spaceport/lobby.js's walls and ceiling: periwinkle
+// tile floor, a warm maroon queue carpet with lavender stanchions + red ropes, Captain Cosmo in his
+// space suit (spaceport/cosmo.js) at the head of the line with a yellow check-in pad, fern planters and the floating QUEUE HERE marker.
+// Static parts are baked (one mesh per material); repeated bits share geometry before baking.
 import {
   BoxGeometry,
   CanvasTexture,
@@ -23,13 +21,15 @@ import {
   TubeGeometry,
   Vector3,
 } from 'three'
-import { AIRLINE, AIRPORT, DESTINATIONS, QUEUE } from '../config.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { AIRPORT, QUEUE } from '../config.js'
 import { bake } from '../bake.js'
 import { lathe, pole, rbox, roundRectShape, roundSlab } from '../detail.js'
-import { neon, solidBox, solidPole } from '../propkit.js'
+import { label, neon, solidBox, solidPole } from '../propkit.js'
+import { makeCosmo } from '../spaceport/cosmo.js'
 import { RAPIER, addFixed } from '../physics.js'
 import { mulberry32 } from '../textures.js'
-import { boardCanvas, drawBoard, drawScale, paintCarpet, paintGlass, paintHallFloor, paintPanels, paintSlabSign, scaleCanvas, tex } from './paint.js'
+import { tex } from './paint.js'
 
 const H = AIRPORT.hall
 const Y = AIRPORT.walkY
@@ -134,141 +134,237 @@ export function planeGlyph(ctx, x, y, s, color) {
 // Retractable queue belt: airline blue webbing with light edges and the airline name.
 function strapTex() {
   return fontTex(512, 32, (ctx, w, h) => {
-    ctx.fillStyle = '#1d4fc4'
+    // Spaceport line rope: bright red with a lighter edge (no airline print).
+    ctx.fillStyle = '#e8161e'
     ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#4c86f2'
-    ctx.fillRect(0, 0, w, 3)
-    ctx.fillRect(0, h - 3, w, 3)
-    ctx.fillStyle = 'rgba(0,0,0,0.12)'
-    for (let x = 0; x < w; x += 4) ctx.fillRect(x, 3, 1, h - 6) // weave
-    planeGlyph(ctx, 120, h / 2, 22, '#ffffff')
-    ctx.font = `italic 600 19px ${FONT}`
-    ctx.fillStyle = '#ffffff'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(AIRLINE, 140, h / 2 + 1)
+    ctx.fillStyle = '#ff5a5a'
+    ctx.fillRect(0, 0, w, 4)
+    ctx.fillStyle = '#a80c12'
+    ctx.fillRect(0, h - 4, w, 4)
+    ctx.fillStyle = 'rgba(0,0,0,0.08)'
+    for (let x = 0; x < w; x += 4) ctx.fillRect(x, 4, 1, h - 8) // weave
   })
 }
-// Check-in desk fascia: slate panels with seams, a cyan light line and the airline logo.
-function fasciaTex() {
-  return fontTex(512, 160, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h)
-    g.addColorStop(0, '#4a5673')
-    g.addColorStop(1, '#2a3245')
+// Periwinkle floor tiles: 4 x 4 tiles of 2 m per 512 px canvas (8 m), each tile its own shade of
+// blue-violet, soft speckle noise, dark grout + a light bevel line.
+function floorTex() {
+  const c = cv(512)
+  const ctx = c.getContext('2d')
+  const rand = mulberry32(31)
+  const T = 128
+  const shades = ['#6f78d8', '#7680dc', '#7c84e0', '#828ae4', '#8a90e8', '#7880de']
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) {
+    ctx.fillStyle = shades[(rand() * shades.length) | 0]
+    ctx.fillRect(k * T, r * T, T, T)
+    const g = ctx.createLinearGradient(k * T, r * T, k * T + T, r * T + T)
+    g.addColorStop(0, 'rgba(255,255,255,0.07)')
+    g.addColorStop(1, 'rgba(20,20,90,0.07)')
     ctx.fillStyle = g
-    ctx.fillRect(0, 0, w, h)
-    for (const x of [128, 384]) {
-      ctx.fillStyle = '#1b2131'
-      ctx.fillRect(x - 2, 0, 3, h)
-      ctx.fillStyle = 'rgba(255,255,255,0.08)'
-      ctx.fillRect(x + 1, 0, 1, h)
-    }
-    ctx.fillStyle = '#5fd0ff'
-    ctx.fillRect(0, 12, w, 5)
-    ctx.fillStyle = 'rgba(95,208,255,0.25)'
-    ctx.fillRect(0, 8, w, 13)
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'
-    ctx.fillRect(0, h - 14, w, 14)
-    ctx.font = `italic 600 46px ${FONT}`
-    const tw = ctx.measureText(AIRLINE).width
-    const x0 = (w - tw - 62) / 2
-    ctx.fillStyle = '#2f7bff'
-    rrect(ctx, x0, 60, 48, 48, 12)
-    ctx.fill()
-    planeGlyph(ctx, x0 + 24, 84, 38, '#ffffff')
-    ctx.fillStyle = '#e9f0ff'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(AIRLINE, x0 + 62, 86)
-  })
-}
-// The agent's monitor: booking UI with a seat map.
-function agentScreenTex() {
-  return fontTex(256, 160, (ctx, w, h) => {
-    ctx.fillStyle = '#0c1a33'
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#2f7bff'
-    ctx.fillRect(0, 0, w, 26)
-    ctx.fillStyle = '#ffffff'
-    ctx.font = `italic 600 17px ${FONT}`
-    ctx.textBaseline = 'middle'
-    ctx.fillText(AIRLINE, 10, 14)
-    const rand = mulberry32(12)
-    ctx.fillStyle = 'rgba(200,220,255,0.55)'
-    for (let i = 0; i < 7; i++) ctx.fillRect(10, 38 + i * 15, 30 + rand() * 70, 6)
-    for (let r = 0; r < 6; r++) for (let k = 0; k < 4; k++) {
-      ctx.fillStyle = rand() < 0.35 ? '#5a6478' : rand() < 0.5 ? '#3dff7a' : '#4fb8ff'
-      ctx.fillRect(150 + k * 22 + (k > 1 ? 8 : 0), 36 + r * 17, 16, 12)
-    }
-    ctx.fillStyle = '#3dff7a'
-    rrect(ctx, 10, 138, 80, 16, 5)
-    ctx.fill()
-  }, { aniso: 4 })
-}
-function keysTex() {
-  const c = cv(128, 48)
-  const ctx = c.getContext('2d')
-  ctx.fillStyle = '#16181d'
-  ctx.fillRect(0, 0, 128, 48)
-  for (let r = 0; r < 4; r++) for (let k = 0; k < 14; k++) {
-    ctx.fillStyle = '#3b3f48'
-    ctx.fillRect(3 + k * 8.9 + (r % 2) * 3, 3 + r * 10.5, 7, 8)
-    ctx.fillStyle = '#4c515c'
-    ctx.fillRect(3 + k * 8.9 + (r % 2) * 3, 3 + r * 10.5, 7, 2)
+    ctx.fillRect(k * T, r * T, T, T)
   }
-  return tex(c, { aniso: 2 })
-}
-// Diamond tread plate (scale tops), tiled.
-function treadTex() {
-  const c = cv(128, 128)
-  const ctx = c.getContext('2d')
-  ctx.fillStyle = '#9ca5b1'
-  ctx.fillRect(0, 0, 128, 128)
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-    ctx.save()
-    ctx.translate(x * 16 + 8, y * 16 + 8)
-    ctx.rotate((x + y) % 2 ? 0.8 : -0.8)
-    ctx.fillStyle = '#6f7884'
-    ctx.fillRect(-6, -1, 12, 3)
-    ctx.fillStyle = '#d3d9e2'
-    ctx.fillRect(-6, -2, 12, 2)
-    ctx.restore()
+  for (let i = 0; i < 2600; i++) {
+    ctx.fillStyle = rand() < 0.5 ? `rgba(255,255,255,${0.03 + rand() * 0.06})` : `rgba(30,30,110,${0.03 + rand() * 0.07})`
+    const s = 1 + rand() * 2.5
+    ctx.fillRect(rand() * 512, rand() * 512, s, s)
   }
-  return tex(c, { repeatX: 2.5, repeatY: 2.5 })
-}
-// Baggage belt: rubber slats with grip treads (scrolls along V).
-function beltCanvasPaint() {
-  const c = cv(128, 128)
-  const ctx = c.getContext('2d')
-  ctx.fillStyle = '#25272d'
-  ctx.fillRect(0, 0, 128, 128)
-  for (let y = 0; y < 128; y += 16) {
-    ctx.fillStyle = '#121317'
-    ctx.fillRect(0, y, 128, 2)
-    ctx.fillStyle = '#3c3f48'
-    ctx.fillRect(0, y + 2, 128, 2)
-    ctx.fillStyle = '#2d3037'
-    for (let x = 4 + ((y / 16) % 2) * 6; x < 124; x += 12) ctx.fillRect(x, y + 7, 6, 4)
+  for (let i = 0; i <= 4; i++) {
+    ctx.fillStyle = '#5a61c2'
+    ctx.fillRect(i * T - 2, 0, 4, 512)
+    ctx.fillRect(0, i * T - 2, 512, 4)
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'
+    ctx.fillRect(i * T + 2, 0, 2, 512)
+    ctx.fillRect(0, i * T + 2, 512, 2)
   }
-  ctx.fillStyle = '#4a4d55'
-  ctx.fillRect(0, 0, 4, 128)
-  ctx.fillRect(124, 0, 4, 128)
   return c
 }
-function woodTex() {
-  const c = cv(256, 64)
+// Warm maroon-brown carpet for the queue (2 m per 256 px tile): fibre noise + faint diagonal weave.
+function carpetTex() {
+  const c = cv(256)
   const ctx = c.getContext('2d')
-  ctx.fillStyle = '#c08a52'
-  ctx.fillRect(0, 0, 256, 64)
-  const rand = mulberry32(7)
-  for (let i = 0; i < 46; i++) {
-    ctx.strokeStyle = `rgba(${rand() < 0.5 ? '96,52,20' : '230,180,120'},${0.08 + rand() * 0.18})`
-    ctx.lineWidth = 0.6 + rand() * 1.6
-    const y = rand() * 64
+  const rand = mulberry32(5)
+  ctx.fillStyle = '#82524c'
+  ctx.fillRect(0, 0, 256, 256)
+  for (let i = 0; i < 9000; i++) {
+    const l = rand()
+    ctx.fillStyle = l < 0.5 ? `rgba(60,24,24,${0.08 + rand() * 0.14})` : `rgba(170,110,96,${0.06 + rand() * 0.12})`
+    ctx.fillRect(rand() * 256, rand() * 256, 1 + rand() * 1.6, 1 + rand() * 1.6)
+  }
+  ctx.strokeStyle = 'rgba(60,24,24,0.12)'
+  ctx.lineWidth = 2
+  for (let d = -256; d < 512; d += 16) {
     ctx.beginPath()
-    ctx.moveTo(0, y)
-    for (let x = 0; x <= 256; x += 32) ctx.lineTo(x, y + Math.sin(x * 0.03 + i) * 2.2)
+    ctx.moveTo(d, 0)
+    ctx.lineTo(d + 256, 256)
     ctx.stroke()
   }
-  return tex(c, { repeatX: 1, repeatY: 2 })
+  return c
+}
+// Cartoon rocket (nose up before `rot`), centred on (x, y), s = height in px.
+function rocketGlyph(ctx, x, y, s, rot = 0) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.scale(s / 100, s / 100)
+  ctx.fillStyle = '#ff9a1f' // flame
+  ctx.beginPath()
+  ctx.moveTo(-10, 34)
+  ctx.quadraticCurveTo(0, 62, 10, 34)
+  ctx.fill()
+  ctx.fillStyle = '#ffe35a'
+  ctx.beginPath()
+  ctx.moveTo(-5, 34)
+  ctx.quadraticCurveTo(0, 50, 5, 34)
+  ctx.fill()
+  ctx.fillStyle = '#ff3b4a' // fins
+  for (const s2 of [-1, 1]) {
+    ctx.beginPath()
+    ctx.moveTo(s2 * 12, 6)
+    ctx.lineTo(s2 * 26, 30)
+    ctx.lineTo(s2 * 12, 30)
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.fillStyle = '#ffffff' // body
+  ctx.beginPath()
+  ctx.moveTo(0, -50)
+  ctx.bezierCurveTo(18, -30, 16, 10, 13, 34)
+  ctx.lineTo(-13, 34)
+  ctx.bezierCurveTo(-16, 10, -18, -30, 0, -50)
+  ctx.fill()
+  ctx.fillStyle = '#ff3b4a' // nose
+  ctx.beginPath()
+  ctx.moveTo(0, -50)
+  ctx.bezierCurveTo(9, -40, 12, -32, 13, -27)
+  ctx.lineTo(-13, -27)
+  ctx.bezierCurveTo(-12, -32, -9, -40, 0, -50)
+  ctx.fill()
+  ctx.fillStyle = '#2b3a9a' // window
+  ctx.beginPath()
+  ctx.arc(0, -8, 8, 0, 7)
+  ctx.fill()
+  ctx.fillStyle = '#5ff0ff'
+  ctx.beginPath()
+  ctx.arc(0, -8, 5.5, 0, 7)
+  ctx.fill()
+  ctx.restore()
+}
+// Desk atlas (512 x 512, cells of 256 x 128): cells 0-5 = the podium signs "1".."6 TICKETS",
+// cell 6 = the little rocket screen, cell 7 = the "starhop launch co." logo plate.
+function deskAtlasTex() {
+  return fontTex(512, 512, (ctx) => {
+    ctx.clearRect(0, 0, 512, 512)
+    for (let i = 0; i < 8; i++) {
+      const x = (i % 2) * 256
+      const y = Math.floor(i / 2) * 128
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(x, y, 256, 128)
+      ctx.clip()
+      if (i < 6) {
+        ctx.fillStyle = '#1b2066'
+        ctx.fillRect(x, y, 256, 128)
+        ctx.strokeStyle = '#29e6ff'
+        ctx.lineWidth = 6
+        rrect(ctx, x + 6, y + 6, 244, 116, 18)
+        ctx.stroke()
+        ctx.fillStyle = '#29e6ff'
+        ctx.beginPath()
+        ctx.arc(x + 64, y + 64, 44, 0, 7)
+        ctx.fill()
+        ctx.fillStyle = '#ffffff'
+        ctx.beginPath()
+        ctx.arc(x + 64, y + 64, 37, 0, 7)
+        ctx.fill()
+        ctx.fillStyle = '#1b2066'
+        ctx.font = `700 64px ${FONT}`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(String(i + 1), x + 64, y + 68)
+        ctx.fillStyle = '#ffffff'
+        ctx.font = `700 36px ${FONT}`
+        ctx.fillText('TICKETS', x + 175, y + 54)
+        ctx.fillStyle = '#9fefff'
+        ctx.font = `600 20px ${FONT}`
+        ctx.fillText('launch desk', x + 175, y + 88)
+      } else if (i === 6) {
+        ctx.fillStyle = '#0a0f2e'
+        ctx.fillRect(x, y, 256, 128)
+        const rand = mulberry32(9)
+        for (let k = 0; k < 40; k++) {
+          ctx.fillStyle = `rgba(255,255,255,${0.3 + rand() * 0.6})`
+          ctx.fillRect(x + rand() * 256, y + rand() * 128, 2, 2)
+        }
+        ctx.strokeStyle = 'rgba(41,230,255,0.25)'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(x + 128, y + 64, 48, 0, 7)
+        ctx.stroke()
+        rocketGlyph(ctx, x + 128, y + 62, 92, 0.5)
+        ctx.fillStyle = '#3dff7a'
+        ctx.font = `700 16px ${FONT}`
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('BOARDING', x + 10, y + 114)
+      } else {
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(x, y, 256, 128)
+        rocketGlyph(ctx, x + 40, y + 64, 84, 0.35)
+        ctx.fillStyle = '#2b3a9a'
+        ctx.font = `italic 700 34px ${FONT}`
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('starhop', x + 82, y + 48)
+        ctx.font = `600 22px ${FONT}`
+        ctx.fillStyle = '#5a63d2'
+        ctx.fillText('launch co.', x + 84, y + 84)
+      }
+      ctx.restore()
+    }
+  }, { aniso: 4 })
+}
+// Plane showing one cell of the desk atlas.
+function atlasCell(w, h, i) {
+  const g = new PlaneGeometry(w, h)
+  const uv = g.attributes.uv
+  const u0 = (i % 2) * 0.5
+  const v0 = 1 - (Math.floor(i / 2) + 1) * 0.25
+  for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * 0.5, v0 + uv.getY(k) * 0.25)
+  return g
+}
+// The arrivals board (512 x 320): "Arrivals" rows in white handwriting on dark navy above, red / blue
+// stripes below. `hi` = the row that blinks with a status.
+const BOARD_FONT = '"Comic Sans MS", "Chalkboard SE", "Comic Neue", Fredoka, sans-serif'
+function drawArrivals(ctx, rows, hi, status, on) {
+  const W = 512
+  ctx.fillStyle = '#151a52'
+  ctx.fillRect(0, 0, W, 196)
+  ctx.fillStyle = '#ffffff'
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  ctx.font = `700 34px ${BOARD_FONT}`
+  ctx.fillText('Arrivals', 18, 26)
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'
+  ctx.fillRect(18, 48, W - 36, 2)
+  rows.forEach((r, i) => {
+    const y = 66 + i * 22
+    const isHi = i === hi && status
+    if (isHi) {
+      ctx.fillStyle = 'rgba(41,230,255,0.22)'
+      ctx.fillRect(12, y - 11, W - 24, 22)
+    }
+    ctx.font = `600 19px ${BOARD_FONT}`
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(r[0], 22, y)
+    ctx.fillStyle = isHi ? (on ? '#3dff7a' : '#9fefff') : '#e8ecff'
+    ctx.fillText(isHi ? status : r[1], 120, y)
+  })
+  const cols = ['#e3343c', '#2f55d8']
+  for (let k = 0; k < 4; k++) {
+    ctx.fillStyle = cols[k % 2]
+    ctx.fillRect(0, 196 + k * 31, W, 31)
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.18)'
+  for (let k = 0; k < 4; k++) ctx.fillRect(0, 196 + k * 31, W, 3)
 }
 
 // --- Shared queue stanchion kit (also used by the security hall) ---------------------------------
@@ -278,9 +374,9 @@ let KIT = null
 export function stanchionKit() {
   if (KIT) return KIT
   const mats = {
-    base: new MeshStandardMaterial({ color: '#1b1e25', roughness: 0.4, metalness: 0.6 }),
-    chrome: new MeshStandardMaterial({ color: '#e3e8f0', roughness: 0.12, metalness: 1 }),
-    head: new MeshStandardMaterial({ color: '#262a33', roughness: 0.3, metalness: 0.35 }),
+    base: new MeshStandardMaterial({ color: '#c9ccf2', roughness: 0.45, metalness: 0.2 }),
+    chrome: new MeshStandardMaterial({ color: '#d7daf7', roughness: 0.3, metalness: 0.35 }),
+    head: new MeshStandardMaterial({ color: '#bfc3ee', roughness: 0.35, metalness: 0.3 }),
     strap: new MeshStandardMaterial({ map: strapTex(), roughness: 0.65 }),
     rope: new MeshStandardMaterial({ color: '#d6232e', roughness: 0.55 }),
   }
@@ -328,17 +424,12 @@ export function stanchionKit() {
   return KIT
 }
 
-// The stanchion layout: rows (z, x0, x1) and the left/right end posts, matching QUEUE.path.
-export const STANCHION_ROWS = [
-  [-19.75, -10, 10.75],
-  [-22.25, -7.25, 13],
-  [-24.75, -10, 7.25],
-  [-27.25, -7.25, 10],
-  [-29.75, -10, 10.75],
-]
+// The stanchion layout (like the reference): one long straight lane down the middle of the hall, from
+// just inside the doors to Captain Cosmo's pad. Columns (x, z0, z1) of rope either side of QUEUE.path.
+export const STANCHION_ROWS = []
 const STANCHION_COLS = [
-  [-10, -19.75, -29.75],
-  [10, -22.25, -27.25],
+  [-QUEUE.laneHalf, QUEUE.laneZ[0], QUEUE.laneZ[1]],
+  [QUEUE.laneHalf, QUEUE.laneZ[0], QUEUE.laneZ[1]],
 ]
 
 function makeArrow(color = '#e9f4ff') {
@@ -409,89 +500,51 @@ function pillSign(text, bg = '#3fd04a', edge = '#1b7a22') {
   return sp
 }
 
+// Height of the (gabled) hall ceiling at x: ridge along x = 0, eaves at the side walls.
+// spaceport/lobby.js builds the ceiling itself; hanging things use this for their rods.
+export const CEIL = { ridge: Y + H.height - 0.15, eave: Y + 11.7 }
+export function hallCeilY(x) {
+  const k = Math.min(1, Math.abs(x) / ((H.x1 - H.x0) / 2))
+  return CEIL.ridge + (CEIL.eave - CEIL.ridge) * k
+}
+
 export function buildInterior(scene) {
   const S = new Group()
   const kit = stanchionKit()
-  const floorTex = paintHallFloor()
+  const atlas = deskAtlasTex()
+  // The hall sits in the roof's shadow: floor + carpet get a soft self-lit share (bright, toy-like, no sun).
+  const floorT = tex(floorTex(), { aniso: 8 })
+  const carpetT = tex(carpetTex(), { aniso: 4 })
   const M = {
-    floor: new MeshStandardMaterial({ map: tex(floorTex.color), normalMap: tex(floorTex.normal, { srgb: false }), roughness: 0.18, metalness: 0.05 }),
-    carpet: new MeshStandardMaterial({ map: tex(paintCarpet()), roughness: 0.95 }),
-    panels: new MeshStandardMaterial({ map: tex(paintPanels()), roughness: 0.55, metalness: 0.15 }),
-    glass: new MeshStandardMaterial({ map: tex(paintGlass(17)), emissiveMap: tex(paintGlass(17)), emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.1 }),
-    white: new MeshStandardMaterial({ color: '#f6f7fa', roughness: 0.4 }),
-    black: new MeshStandardMaterial({ color: '#15171c', roughness: 0.25, metalness: 0.5 }),
-    slate: new MeshStandardMaterial({ color: '#3a4357', roughness: 0.4 }),
-    steel: new MeshStandardMaterial({ color: '#b9c0cc', roughness: 0.25, metalness: 0.85 }),
-    rubber: new MeshStandardMaterial({ color: '#202227', roughness: 0.9 }),
-    light: neon('#f4fbff', 2.4),
-    seat: new MeshStandardMaterial({ color: '#1d2027', roughness: 0.5, metalness: 0.2 }),
-    cushion: new MeshStandardMaterial({ color: '#2f62d8', roughness: 0.55 }),
+    floor: new MeshStandardMaterial({ map: floorT, emissiveMap: floorT, emissive: '#ffffff', emissiveIntensity: 0.32, roughness: 0.42, metalness: 0.02 }),
+    carpet: new MeshStandardMaterial({ map: carpetT, emissiveMap: carpetT, emissive: '#ffffff', emissiveIntensity: 0.3, roughness: 0.95 }),
+    white: new MeshStandardMaterial({ color: '#f6f7fc', roughness: 0.4 }),
+    lav: new MeshStandardMaterial({ color: '#b7b2f6', roughness: 0.45 }),
+    navy: new MeshStandardMaterial({ color: '#2f3aa8', roughness: 0.45 }),
+    black: new MeshStandardMaterial({ color: '#15171f', roughness: 0.35, metalness: 0.3 }),
+    cyan: neon('#29e6ff', 2.2),
+    atlas: new MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.4 }),
     plant: new MeshStandardMaterial({ color: '#3f9a3c', roughness: 0.8, flatShading: true }),
     plantLight: new MeshStandardMaterial({ color: '#62c24a', roughness: 0.8, flatShading: true }),
     soil: new MeshStandardMaterial({ color: '#4a3424', roughness: 1 }),
-    wood: new MeshStandardMaterial({ map: woodTex(), roughness: 0.5 }),
-    plastic: new MeshStandardMaterial({ color: '#d9dde5', roughness: 0.45 }),
-    accent: new MeshStandardMaterial({ color: '#2f7bff', roughness: 0.35, metalness: 0.1 }),
-    yellow: new MeshStandardMaterial({ color: '#ffc531', roughness: 0.5 }),
-    green: new MeshStandardMaterial({ color: '#3fbf5a', roughness: 0.5 }),
-    tread: new MeshStandardMaterial({ map: treadTex(), color: '#dfe4ea', roughness: 0.35, metalness: 0.75 }),
-    keys: new MeshStandardMaterial({ map: keysTex(), roughness: 0.6 }),
-    agentScreen: (() => {
-      const t = agentScreenTex()
-      return new MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.25 })
-    })(),
   }
 
-  // Floor, carpet, walls, ceiling lights.
-  plane(S, H.x1 - H.x0, H.z0 - H.z1, M.floor, 0, Y + 0.004, (H.z0 + H.z1) / 2, 0, 3, 3).rotation.x = -Math.PI / 2
-  const carpet = plane(S, 25.4, 13.2, M.carpet, 1.6, Y + 0.012, -25.3, 0, 2, 2)
-  carpet.rotation.x = -Math.PI / 2
-  const len = H.z0 - H.z1
+  // Floor (periwinkle tiles; the lane runs on the tiles, no carpet). The walls, ceiling and windows are
+  // spaceport/lobby.js.
+  plane(S, H.x1 - H.x0, H.z0 - H.z1, M.floor, 0, Y + 0.004, (H.z0 + H.z1) / 2, 0, 8, 8).rotation.x = -Math.PI / 2
+  // Wall colliders (the old panels / glass / columns are hidden behind the lobby cladding, so not built).
   const sd = QUEUE.securityDoor
   const doorLo = sd.z - 2.6
   const doorHi = sd.z + 2.6
-  const column = rbox(0.9, H.height, 0.9, 0.1, 1)
-  const plinth = rbox(1.08, 0.26, 1.08, 0.04, 1)
   for (const s of [-1, 1]) {
     const x = s > 0 ? H.x1 : H.x0
-    // The east wall has the doorway to security cut into its lower panels.
     const spans = s > 0 ? [[doorHi, H.z0], [H.z1, doorLo]] : [[H.z1, H.z0]]
-    for (const [z0, z1] of spans) {
-      plane(S, z1 - z0, 6, M.panels, x - s * 0.01, Y + 3, (z0 + z1) / 2, -s * Math.PI / 2, 6, 6)
-      box(S, 0.05, 0.16, z1 - z0, M.black, x - s * 0.03, Y + 0.08, (z0 + z1) / 2) // skirting
-      solidBox(0.5, 8, (z1 - z0) / 2, x + s * 0.4, 8, (z0 + z1) / 2)
-    }
-    if (s > 0) {
-      plane(S, doorHi - doorLo, 6 - 4.6, M.panels, x - 0.01, Y + 5.3, sd.z, -Math.PI / 2, 6, 6)
-      solidBox(0.5, 3, 2.6, x + 0.4, Y + 4.6 + 3, sd.z)
-    }
-    plane(S, len, H.height - 6, M.glass, x - s * 0.01, Y + 6 + (H.height - 6) / 2, (H.z0 + H.z1) / 2, -s * Math.PI / 2, 4, 4.4)
-    for (let z = H.z0 - 6; z > H.z1; z -= 8) {
-      if (s > 0 && z <= doorHi + 0.5 && z >= doorLo - 0.5) continue
-      add(S, column, M.white, x - s * 0.45, Y + H.height / 2, z)
-      add(S, plinth, M.slate, x - s * 0.45, Y + 0.13, z)
-    }
-    for (let z = H.z0 - 2; z > H.z1; z -= 4) box(S, 0.15, H.height - 6, 0.2, M.black, x - s * 0.08, Y + 6 + (H.height - 6) / 2, z)
-    box(S, 0.3, 0.25, len, M.black, x - s * 0.1, Y + 6, (H.z0 + H.z1) / 2)
+    for (const [z0, z1] of spans) solidBox(0.5, 8, (z1 - z0) / 2, x + s * 0.4, 8, (z0 + z1) / 2)
+    if (s > 0) solidBox(0.5, 3, 2.6, x + 0.4, Y + 4.6 + 3, sd.z)
   }
-  plane(S, H.x1 - H.x0, H.height, M.panels, 0, Y + H.height / 2, H.z1 + 0.01, 0, 6, 6)
-  box(S, H.x1 - H.x0, 0.16, 0.05, M.black, 0, Y + 0.08, H.z1 + 0.03)
   solidBox(H.x1, 8, 0.5, 0, 8, H.z1 - 0.4)
-  // Hanging light bars (long, angled like the reference): a white housing, the glowing diffuser, two wires.
-  const barHousing = rbox(0.38, 0.12, 6.1, 0.045, 1)
-  const barLight = new BoxGeometry(0.26, 0.03, 5.9)
-  const wire = pole(0.008, 0, 1.75, 4)
-  for (let x = -24; x <= 24; x += 8) for (let z = -16; z > -44; z -= 9) {
-    const g = new Group()
-    g.position.set(x, Y + 11.2, z)
-    g.rotation.y = 0.35
-    S.add(g)
-    add(g, barHousing, M.white, 0, 0.07, 0)
-    add(g, barLight, M.light, 0, 0, 0)
-    for (const s of [-1, 1]) add(g, wire, kit.mats.chrome, 0, 0.13, s * 2.4)
-  }
 
-  // --- Queue stanchions + belts -----------------------------------------------------------
+  // --- Queue stanchions + ropes ---------------------------------------------------------------
   const seen = new Set()
   const belt = (x0, z0, x1, z1) => {
     kit.run(S, x0, z0, x1, z1, Y, seen)
@@ -500,200 +553,68 @@ export function buildInterior(scene) {
   for (const [z, x0, x1] of STANCHION_ROWS) belt(x0, z, x1, z)
   for (const [x, z0, z1] of STANCHION_COLS) belt(x, z0, x, z1)
 
-  // --- Check-in desks ------------------------------------------------------------------------
-  const frontMat = new MeshStandardMaterial({ map: fasciaTex(), roughness: 0.35, metalness: 0.1 })
-  const beltTex = tex(beltCanvasPaint(), { repeatX: 1, repeatY: 6 })
-  const beltMat = new MeshStandardMaterial({ map: beltTex, roughness: 0.8 })
+  // --- Check-in spot: Captain Cosmo in his space suit at the head of the line ---------------------
+  // (Like the reference: no counter, just the astronaut facing the line and a bright yellow pad where
+  // the passenger being checked in stands.) Cosmo is animated, so he lives outside the bake.
   const desks = []
-  const dz = QUEUE.deskZ
-  // Shared desk parts (geometry is cloned by bake, so one copy serves all six desks).
-  const beltLen = dz - 0.4 - H.z1
-  const G = {
-    cabinet: rbox(3.4, 1.06, 0.75, 0.045, 1),
-    fascia: rbox(2.7, 0.78, 0.03, 0.012, 1),
-    kick: new BoxGeometry(3.3, 0.1, 0.02),
-    bezel: rbox(0.6, 0.28, 0.03, 0.02, 1),
-    top: roundSlab(3.7, 1.0, 0.07, 0.1, 0.02),
-    ledge: roundSlab(3.3, 0.3, 0.05, 0.08, 0.012),
-    standoff: pole(0.02, 1.125, 1.245, 8),
-    monBase: roundSlab(0.26, 0.18, 0.02, 0.06, 0.005),
-    monNeck: pole(0.022, 1.14, 1.34, 8),
-    monBody: rbox(0.62, 0.4, 0.045, 0.02, 1),
-    monScreen: new PlaneGeometry(0.56, 0.34).rotateY(Math.PI),
-    kb: rbox(0.5, 0.025, 0.17, 0.008, 1),
-    kbKeys: new PlaneGeometry(0.46, 0.13).rotateX(-Math.PI / 2),
-    mouse: rbox(0.06, 0.03, 0.1, 0.014, 1),
-    printer: rbox(0.32, 0.16, 0.26, 0.03, 1),
-    slot: new BoxGeometry(0.22, 0.012, 0.02),
-    scaleBody: rbox(1.2, 0.4, 0.95, 0.05, 1),
-    scalePlate: roundSlab(1.1, 0.85, 0.04, 0.05, 0.008),
-    bumper: new BoxGeometry(1.1, 0.05, 0.012),
-    beltBody: rbox(1.2, 0.5, beltLen, 0.04, 1),
-    beltBed: new BoxGeometry(1.04, 0.06, beltLen),
-    beltTop: new PlaneGeometry(1.0, beltLen).rotateX(-Math.PI / 2),
-    rail: rbox(0.07, 0.17, beltLen, 0.03, 1),
-    stripe: new BoxGeometry(0.012, 0.06, beltLen - 0.2),
-    drum: new CylinderGeometry(0.06, 0.06, 1.0, 12).rotateZ(Math.PI / 2),
-    hole: new BoxGeometry(1.4, 1.3, 0.08),
-    holeFrame: frameGeo(1.75, 1.62, 0.16, 1.4, 1.3, 0.06, 0.1),
-    flap: new BoxGeometry(0.165, 0.9, 0.015),
-    scrPost: pole(0.035, 1.12, 2.55, 10),
-    scrBody: rbox(1.82, 0.76, 0.1, 0.04, 1),
-    scrMount: rbox(0.24, 0.24, 0.06, 0.02, 1),
-    scrFace: new PlaneGeometry(1.7, 0.64),
-  }
-  QUEUE.counters.forEach((cx, i) => {
-    const x = cx - 0.4
-    // Everything below is placed in desk-local space: origin = desk centre on the floor, customers at +Z.
-    const D = new Group()
-    D.position.set(x, Y, dz)
-    S.add(D)
-    add(D, G.cabinet, M.slate, 0, 0.53, 0)
-    add(D, G.kick, M.black, 0, 0.05, 0.38)
-    add(D, G.fascia, frontMat, -0.3, 0.56, 0.39)
-    add(D, G.bezel, M.black, 1.4, 0.85, 0.385)
-    add(D, G.top, M.white, 0, 1.09, -0.05)
-    add(D, G.ledge, M.wood, -0.05, 1.27, 0.3)
-    for (const s of [-1, 1]) add(D, G.standoff, kit.mats.chrome, s * 1.3, 0, 0.3)
-    // Agent side (-Z): monitor on a stand, keyboard + mouse, boarding pass printer.
-    add(D, G.monBase, M.black, -0.6, 1.135, -0.17)
-    add(D, G.monNeck, M.black, -0.6, 0, -0.16)
-    const mon = new Group()
-    mon.position.set(-0.6, 1.47, -0.19)
-    mon.rotation.x = 0.1
-    D.add(mon)
-    add(mon, G.monBody, M.black)
-    add(mon, G.monScreen, M.agentScreen, 0, 0, -0.0235)
-    add(D, G.kb, M.black, 0.25, 1.138, -0.32)
-    add(D, G.kbKeys, M.keys, 0.25, 1.152, -0.32)
-    add(D, G.mouse, M.black, 0.64, 1.14, -0.3)
-    add(D, G.printer, M.plastic, 1.2, 1.205, -0.22)
-    add(D, G.slot, M.black, 1.2, 1.28, -0.12)
-    solidBox(1.8, 0.6, 0.45, x, Y + 0.6, dz)
-    // Scale + belt into the wall (scale at local x 2.3 = world cx + 1.9).
-    const sx = 2.3
-    add(D, G.scaleBody, M.slate, sx, 0.2, 0.1)
-    add(D, G.scalePlate, M.tread, sx, 0.44, 0.1)
-    add(D, G.bumper, M.yellow, sx, 0.33, 0.581)
-    const bz = -0.4 - beltLen / 2
-    add(D, G.beltBody, M.slate, sx, 0.25, bz)
-    add(D, G.beltBed, M.rubber, sx, 0.53, bz)
-    add(D, G.beltTop, beltMat, sx, 0.561, bz)
-    for (const s of [-1, 1]) {
-      add(D, G.rail, M.steel, sx + s * 0.56, 0.6, bz)
-      add(D, G.stripe, M.accent, sx + s * 0.605, 0.32, bz)
-    }
-    add(D, G.drum, M.rubber, sx, 0.5, -0.4)
-    const wz = H.z1 - dz // the back wall, desk-local
-    add(D, G.hole, M.black, sx, 0.95, wz + 0.05)
-    add(D, G.holeFrame, M.steel, sx, 0.95, wz + 0.11)
-    for (let k = 0; k < 8; k++) add(D, G.flap, M.rubber, sx - 0.6 + k * 0.171, 1.0, wz + 0.13)
-    solidBox(0.6, 0.4, beltLen / 2 + 0.5, cx + 1.9, Y + 0.4, dz - beltLen / 2)
-    // Desk screen on a post (airline, desk number, open).
-    add(D, G.scrPost, kit.mats.chrome, 0, 0, -0.4)
-    add(D, G.scrBody, M.black, 0, 2.85, -0.4)
-    add(D, G.scrMount, M.black, 0, 2.85, -0.47)
-    const screen = fontTex(256, 96, (ctx) => {
-      ctx.fillStyle = '#0b0f18'
-      ctx.fillRect(0, 0, 256, 96)
-      ctx.fillStyle = '#2f7bff'
-      rrect(ctx, 10, 10, 34, 34, 8)
-      ctx.fill()
-      planeGlyph(ctx, 27, 27, 26, '#ffffff')
-      ctx.font = `italic 600 28px ${FONT}`
-      ctx.fillStyle = '#4fb8ff'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(AIRLINE, 52, 28)
-      ctx.font = `500 22px ${FONT}`
-      ctx.fillStyle = '#ffffff'
-      ctx.fillText(`check-in ${i + 1}`, 14, 70)
-      ctx.fillStyle = '#3dff7a'
-      ctx.beginPath()
-      ctx.arc(190, 70, 5, 0, 7)
-      ctx.fill()
-      ctx.font = `600 22px ${FONT}`
-      ctx.fillText('open', 200, 70)
-    })
-    const sm = new MeshStandardMaterial({ map: screen, emissiveMap: screen, emissive: '#ffffff', emissiveIntensity: 1.1 })
-    add(D, G.scrFace, sm, 0, 2.85, -0.4 + 0.052)
-    // Live scale read-out in a bezel on the desk front, beside the scale.
-    const sc = scaleCanvas()
-    drawScale(sc, 0)
-    const st = new CanvasTexture(sc)
-    st.colorSpace = SRGBColorSpace
-    const readout = new Mesh(new PlaneGeometry(0.5, 0.19), new MeshStandardMaterial({ map: st, emissiveMap: st, emissive: '#ffffff', emissiveIntensity: 1.3 }))
-    readout.position.set(x + 1.4, Y + 0.85, dz + 0.402)
-    scene.add(readout)
+  const padMat = new MeshStandardMaterial({ color: '#ffd21f', emissive: '#ffb800', emissiveIntensity: 0.35, roughness: 0.5 })
+  const padG = rbox(2.2, 0.05, 2.2, 0.02, 1)
+  QUEUE.counters.forEach((x, i) => {
+    const cz = QUEUE.deskZ // where the passenger stands
+    const az = cz - QUEUE.hostGap // where Cosmo stands
+    add(S, padG, padMat, x, Y + 0.02, cz)
+    const cosmo = makeCosmo()
+    cosmo.root.position.set(x, Y, az)
+    scene.add(cosmo.root)
+    const tag = label('Captain Cosmo', 0.34, { outline: '#1a1f33', outlineWidth: 10, font: '500 64px Fredoka, Arial, sans-serif' })
+    tag.position.set(x, Y + 3.75, az)
+    scene.add(tag)
+    solidPole(0.7, 3.4, x, az)
+    // The host stands in for a crowd NPC (checkin.js / queue.js set .mode and speak from its spot).
+    const host = { x, y: Y + 1.4, z: az, yaw: 0, mode: 'type', name: 'Captain Cosmo', active: true }
     desks.push({
       index: i,
       x,
-      cust: { x, z: dz + 1.15 },
-      agent: { x, z: dz - 1.2 },
-      scale: { x: cx + 1.9, y: Y + 0.46, z: dz + 0.1 },
-      beltEnd: { x: cx + 1.9, y: Y + 0.58, z: H.z1 + 0.2 },
-      setKg(kg) {
-        drawScale(sc, kg)
-        st.needsUpdate = true
-      },
+      cust: { x, z: cz },
+      agent: { x, z: az },
+      host,
+      cosmo,
+      via: [], // the head of the line leads straight onto the pad
+      scale: { x, y: Y + 0.3, z: cz },
+      beltEnd: { x, y: Y + 0.3, z: az },
+      setKg() {},
       busy: false,
     })
   })
 
-  // --- Boards and signs ------------------------------------------------------------------------
-  const rows = DESTINATIONS.slice(0, 6).map((d, i) => [d.time, d.city, d.flight, d.gate, ['boarding', 'gate closing', 'on time', 'delayed', 'on time', 'on time'][i]])
-  const boards = []
-  const ceilingPlate = new CylinderGeometry(0.12, 0.14, 0.04, 12)
-  for (const [x, y, z, ry, w, h] of [[-14, Y + 8.6, H.z1 + 0.3, 0, 10, 5], [0, Y + 8.6, H.z1 + 0.3, 0, 10, 5], [14, Y + 8.6, H.z1 + 0.3, 0, 10, 5], [-H.x1 + 0.3, Y + 8.4, -24, Math.PI / 2, 8, 4]]) {
-    const c = boardCanvas()
-    drawBoard(c, rows)
-    const t = new CanvasTexture(c)
-    t.colorSpace = SRGBColorSpace
-    t.anisotropy = 8
-    const m = new Mesh(new PlaneGeometry(w, h), new MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 1.0, roughness: 0.3 }))
-    m.position.set(x, y, z)
-    m.rotation.y = ry
-    scene.add(m)
-    // Housing with rounded edges, a brushed bezel around the screen, two rods up to the ceiling.
+  // --- Arrivals boards (hanging, one shared canvas) ------------------------------------------------
+  const rows = [['RKT 1', 'landed at 15:20'], ['RKT 2', 'landed at 15:35'], ['RKT 3', 'boarding'], ['RKT 4', 'fuelling'], ['RKT 5', 'on time'], ['RKT 6', 'landed at 16:05']]
+  const boardC = cv(512, 320)
+  const boardCtx = boardC.getContext('2d')
+  const boardT = new CanvasTexture(boardC)
+  boardT.colorSpace = SRGBColorSpace
+  boardT.anisotropy = 8
+  const BW = 6.4
+  const BH = 4.0
+  const boardFaces = []
+  // (None any more: the two boards that hung from the roof are gone. The canvas stays for setFlight.)
+  const boardSpots = []
+  for (const [x, y, z] of boardSpots) {
+    boardFaces.push(new PlaneGeometry(BW, BH).translate(x, y, z + 0.13))
     const bg = new Group()
     bg.position.set(x, y, z)
-    bg.rotation.y = ry
     S.add(bg)
-    add(bg, rbox(w + 0.5, h + 0.6, 0.3, 0.12, 1), M.black, 0, -0.05, -0.17)
-    add(bg, frameGeo(w + 0.26, h + 0.26, 0.08, w, h, 0.02, 0.05), M.steel, 0, 0, -0.01)
-    add(bg, new BoxGeometry(w * 0.5, 0.06, 0.02), M.accent, 0, -h / 2 - 0.2, -0.015)
-    const top = Y + H.height - y
-    const rod = pole(0.03, h / 2 + 0.2, top, 8)
-    for (const s of [-1, 1]) {
-      add(bg, rod, kit.mats.chrome, s * w * 0.32, 0, -0.17)
-      add(bg, ceilingPlate, kit.mats.chrome, s * w * 0.32, top - 0.02, -0.17)
-    }
-    boards.push({ c, t })
+    add(bg, rbox(BW + 0.5, BH + 0.5, 0.24, 0.14, 2), M.navy, 0, 0, 0)
+    add(bg, frameGeo(BW + 0.22, BH + 0.22, 0.1, BW, BH, 0.03, 0.05), M.cyan, 0, 0, 0.115)
+    const top = hallCeilY(x) - y
+    const rod = pole(0.025, BH / 2 + 0.25, top, 6)
+    for (const s of [-1, 1]) add(bg, rod, M.black, s * BW * 0.34, 0, 0)
   }
-  const slab = (text, w, h, x, y, z, ry) => {
-    const t = tex(paintSlabSign(text))
-    const mat = new MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0.45, roughness: 0.4 })
-    const g = new Group()
-    g.position.set(x, y, z)
-    g.rotation.y = ry
-    S.add(g)
-    add(g, rbox(w + 0.16, h + 0.16, 0.05, 0.08, 1), M.black)
-    // Two single-sided faces back to back, so the word reads correctly from both sides.
-    const face = new PlaneGeometry(w, h)
-    add(g, face, mat, 0, 0, 0.027)
-    add(g, face, mat, 0, 0, -0.027, Math.PI)
-    const top = Y + H.height - y
-    const rod = pole(0.018, h / 2 + 0.08, top, 6)
-    for (const s of [-1, 1]) {
-      add(g, rod, kit.mats.chrome, s * w * 0.4, 0, 0)
-      add(g, ceilingPlate, kit.mats.chrome, s * w * 0.4, top - 0.02, 0)
-    }
-  }
-  slab('check-in', 8, 2, -6, Y + 9.5, -17, 0)
-  slab('security', 6.4, 1.6, H.x1 - 0.6, Y + 6.2, QUEUE.securityDoor.z, -Math.PI / 2)
-  // Security doorway: rounded dark frame + sliding glass doors (security.js opens them).
+  if (boardFaces.length) scene.add(new Mesh(mergeGeometries(boardFaces), new MeshStandardMaterial({ map: boardT, emissiveMap: boardT, emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.35 })))
+
+  // Security doorway (walled off by main.js): keep a dark frame + the sliding glass panels security.js drives.
   for (const s of [-1, 1]) add(S, rbox(0.7, 4.6, 0.3, 0.06, 1), M.black, H.x1, Y + 2.3, sd.z + s * 2.6)
   add(S, rbox(0.7, 0.4, 5.5, 0.06, 1), M.black, H.x1, Y + 4.6, sd.z)
-  add(S, rbox(0.12, 0.1, 0.5, 0.03, 1), M.slate, H.x1 - 0.38, Y + 4.32, sd.z) // door sensor
   const secGlass = new MeshStandardMaterial({ color: '#a8d4ff', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.3, depthWrite: false })
   const secDoor = { open: 0, panels: [], colliders: [] }
   const stile = rbox(0.1, 4.2, 0.09, 0.03, 1)
@@ -721,36 +642,7 @@ export function buildInterior(scene) {
     for (const c of secDoor.colliders) c.setEnabled(k < 0.6)
   }
 
-  // Seating rows by the left windows: cushioned seats on a steel beam, armrests, T-legs.
-  const seatG = rbox(0.8, 0.1, 0.64, 0.04, 1)
-  const backG = rbox(0.8, 0.68, 0.09, 0.04, 1)
-  const armG = new BoxGeometry(0.07, 0.05, 0.5)
-  const armPost = new BoxGeometry(0.04, 0.22, 0.04)
-  const beamG = rbox(5.8, 0.08, 0.14, 0.03, 1)
-  const legG = new BoxGeometry(0.08, 0.36, 0.08)
-  const footG = rbox(0.12, 0.04, 0.62, 0.015, 1)
-  const bracketG = new BoxGeometry(0.05, 0.05, 0.42)
-  for (let r = 0; r < 4; r++) {
-    const z = -17 - r * 3.4
-    for (let k = 0; k < 6; k++) {
-      const x = -27 + k * 0.95
-      add(S, seatG, M.cushion, x, Y + 0.48, z + 0.02)
-      add(S, backG, M.cushion, x, Y + 0.86, z - 0.33, 0, -0.1)
-      add(S, bracketG, M.seat, x, Y + 0.41, z - 0.05)
-    }
-    for (let k = 0; k <= 6; k++) {
-      const x = -27.475 + k * 0.95
-      add(S, armG, M.seat, x, Y + 0.7, z - 0.02)
-      add(S, armPost, M.steel, x, Y + 0.58, z - 0.05)
-    }
-    add(S, beamG, M.steel, -24.6, Y + 0.36, z - 0.05)
-    for (const x of [-27.2, -22]) {
-      add(S, legG, M.steel, x, Y + 0.18, z - 0.05)
-      add(S, footG, M.steel, x, Y + 0.02, z - 0.05)
-    }
-    solidBox(2.9, 0.6, 0.45, -24.6, Y + 0.6, z - 0.1)
-  }
-  // Planters: turned pot with a rim, soil, a trunk and a cluster of low-poly foliage.
+  // Fern planters: white turned pot with a rim, soil, a trunk and a cluster of low-poly foliage.
   const potG = lathe([[0, 0], [0.36, 0], [0.4, 0.04], [0.48, 0.7], [0.53, 0.72], [0.53, 0.8], [0.47, 0.8], [0.46, 0.74]], 16)
   const soilG = new CircleGeometry(0.465, 16).rotateX(-Math.PI / 2)
   const trunkG = pole(0.05, 0.74, 1.3, 6)
@@ -764,17 +656,9 @@ export function buildInterior(scene) {
     })
     solidPole(0.5, 1, x, z)
   }
-  // Bins: turned body with a lid lip and a green recycling band.
-  const binG = lathe([[0, 0], [0.3, 0], [0.33, 0.03], [0.35, 0.88], [0.37, 0.9], [0.37, 0.98], [0.3, 0.995], [0.12, 1.0], [0, 1.0]], 16)
-  const bandG = new CylinderGeometry(0.357, 0.357, 0.12, 16, 1, true)
-  for (const [x, z] of [[18, -14.5], [-15, -34]]) {
-    add(S, binG, M.black, x, Y, z)
-    add(S, bandG, M.green, x, Y + 0.62, z)
-    solidPole(0.36, 1, x, z)
-  }
 
   const baked = bake(S, false)
-  const shadowMats = new Set([M.black, M.slate, M.seat, M.white, M.cushion, M.wood, M.plastic, kit.mats.base, kit.mats.head, frontMat])
+  const shadowMats = new Set([M.black, M.white, M.lav, M.navy, M.plant, M.plantLight, kit.mats.base, kit.mats.head])
   baked.traverse((o) => {
     if (!o.isMesh) return
     o.receiveShadow = true
@@ -806,14 +690,14 @@ export function buildInterior(scene) {
   let blink = 0
   let highlightIndex = 0
   let status = null
+  let blinkOn = true
   function redrawBoards(on) {
-    const r = rows.map((row, i) => (i === highlightIndex && status ? [row[0], row[1], row[2], row[3], status] : row))
-    for (const b of boards) {
-      drawBoard(b.c, r, { highlight: highlightIndex, blinkOn: on })
-      b.t.needsUpdate = true
-    }
+    blinkOn = on
+    drawArrivals(boardCtx, rows, highlightIndex, status, on)
+    boardT.needsUpdate = true
   }
   redrawBoards(true)
+  document.fonts?.load?.(`600 19px ${BOARD_FONT}`).then(() => redrawBoards(blinkOn)).catch(() => {})
 
   return {
     desks,
@@ -823,17 +707,12 @@ export function buildInterior(scene) {
     queueMarker,
     doorMarker,
     setFlight(index, newStatus = null) {
-      highlightIndex = index
+      highlightIndex = index >= rows.length ? 0 : index
       status = newStatus
-      if (index >= rows.length) {
-        const d = DESTINATIONS[index]
-        rows[rows.length - 1] = [d.time, d.city, d.flight, d.gate, 'boarding']
-        highlightIndex = rows.length - 1
-      }
       redrawBoards(true)
     },
     update(dt, t) {
-      beltTex.offset.y -= dt * 0.35
+      for (const d of desks) d.cosmo.update(dt, t, d.host.mode)
       const pulse = 1 + Math.sin(t * 4) * 0.06
       for (const [m, arrow] of markers) {
         if (!m.visible) continue
@@ -841,6 +720,8 @@ export function buildInterior(scene) {
         arrow.rotation.y = Math.sin(t * 1.4) * 0.6
         m.children[1].scale.set(4.2 * pulse, 1.18 * pulse, 1)
       }
+      // Only a highlighted status blinks: no redraw (texture upload) otherwise.
+      if (!status) return
       blink += dt
       if (blink > 0.6) {
         blink = 0

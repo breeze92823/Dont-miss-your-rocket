@@ -7,7 +7,7 @@ buildCommand: npm run build
 distDir: dist
 ---
 
-# Don't Miss Your Flight — Bloxity integration notes
+# Don't Miss Your Rocket — Bloxity integration notes
 
 - **canDie**: yes. The "Kill All" troll knocks every player out; the knockout shows Boxity's death
   screen and the player gets up when its countdown allows (`bloxity.deathScreen()`, `trolls.js`).

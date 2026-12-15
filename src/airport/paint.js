@@ -82,7 +82,8 @@ export function paintGlass(seed = 11, { frame = '#0d1c3f', top = '#4aa3ff', bott
   return c
 }
 
-export function paintAsphalt(seed = 21) {
+// base: the darkest grey per channel (the default is the airport's neutral asphalt).
+export function paintAsphalt(seed = 21, base = [58, 60, 66]) {
   const size = 256
   const n = fbm(size, 16, 4, seed)
   const big = fbm(size, 3, 2, seed + 1)
@@ -91,10 +92,10 @@ export function paintAsphalt(seed = 21) {
   const img = ctx.createImageData(size, size)
   const rand = mulberry32(seed)
   for (let i = 0; i < size * size; i++) {
-    const v = 58 + n[i] * 22 + big[i] * 14 + (rand() < 0.04 ? 25 : 0)
-    img.data[i * 4] = v
-    img.data[i * 4 + 1] = v + 2
-    img.data[i * 4 + 2] = v + 8
+    const v = n[i] * 22 + big[i] * 14 + (rand() < 0.04 ? 25 : 0)
+    img.data[i * 4] = base[0] + v
+    img.data[i * 4 + 1] = base[1] + v
+    img.data[i * 4 + 2] = base[2] + v
     img.data[i * 4 + 3] = 255
   }
   ctx.putImageData(img, 0, 0)

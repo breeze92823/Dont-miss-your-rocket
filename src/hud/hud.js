@@ -4,7 +4,7 @@
 // big pop text, toasts, announcements, boarding pass) and the modal windows.
 // Everything is bought with coins (see PRICES); nothing uses premium currency.
 import './hud.css'
-import { AIRLINE, CHECKIN, PRICES } from '../config.js'
+import { CHECKIN, PRICES } from '../config.js'
 import { store } from '../store.js'
 import { isMuted, setMuted, sfx } from '../audio.js'
 import { ICON } from './icons.js'
@@ -40,7 +40,7 @@ export function createHud({ onAction }) {
   el('div', 'cine-bar top', '', cine)
   const bottomBar = el('div', 'cine-bar bottom', '', cine)
   const sub = el('div', 'cine-sub', '', bottomBar)
-  const title = el('div', 'cine-title', `<div class="logo"><span class="l1">Don't Miss</span><span class="l2">Your Flight!</span><span class="plane">✈</span></div><div class="tag">Terminal 1 · Departures</div>`, cine)
+  const title = el('div', 'cine-title', `<div class="logo"><span class="l1">Don't Miss</span><span class="l2">Your Rocket!</span><span class="plane">✈</span></div><div class="tag">Terminal 1 · Departures</div>`, cine)
   const skip = el('button', 'cine-skip', `${ICON.skip}<span>Skip</span>`, cine)
   const fade = el('div', 'cine-fade', '', root)
   let onSkip = null
@@ -60,10 +60,14 @@ export function createHud({ onAction }) {
     })
     return b
   }
+  // Claim! (Free Gifts by play time) / Rewards (Daily calendar) / Awards (achievements). The Store is
+  // the shopkeeper in the lobby (and the hammer pedestal); its window is still windows.shop().
+  const claimBtn = tile('t-claim', ICON.gift, 'Claim!', () => windows.gifts())
   const rewardsBtn = tile('t-rewards', ICON.rewards, 'Rewards', () => openRewards())
-  tile('t-shop', ICON.shop, 'Shop', () => openShop())
-  tile('t-dest', ICON.globe, 'Destinations', () => openDestinations())
+  const awardsBtn = tile('t-awards', ICON.award, 'Awards', () => windows.awards())
   const dot = el('span', 'notif', '!', rewardsBtn)
+  const giftDot = el('span', 'notif', '!', claimBtn)
+  const awardDot = el('span', 'notif', '!', awardsBtn)
 
   // Be Security / Be Pilot + the six powers. On big screens the tray is `display: contents` and
   // they sit where they always did; on phones (hud.css compact query) it folds into one Powers
@@ -93,8 +97,9 @@ export function createHud({ onAction }) {
     })
     return b
   }
-  const roleSec = role('r-sec', ICON.police, 'Be Security', 'security', PRICES.beSecurity)
-  const rolePil = role('r-pil', ICON.pilot, 'Be Pilot', 'pilot', PRICES.bePilot)
+  // The jobs (Be Security / Be Pilot) live in the Store's Jobs tab now; their buttons stay hidden.
+  const roleSec = role('r-sec hidden-role', ICON.police, 'Be Security', 'security', PRICES.beSecurity)
+  const rolePil = role('r-pil hidden-role', ICON.pilot, 'Be Pilot', 'pilot', PRICES.bePilot)
 
   const right = el('div', 'hud-right', '', tray)
   const power = (cls, icon, label, key, price, custom) => {
@@ -104,16 +109,24 @@ export function createHud({ onAction }) {
       custom ? custom() : confirmBuy(label, price, () => onAction(key))
     })
   }
-  power('p-rain', ICON.luggage, 'Luggage Rain', 'luggageRain', PRICES.luggageRain)
+  // Kill All / Scare All / Emoji down the right edge (the other trolls are in the Store).
   power('p-kill', ICON.devil, 'Kill All', 'killAll', PRICES.killAll)
-  power('p-plane', ICON.plane, 'Paper Planes', 'paperPlanes', PRICES.paperPlanes)
   power('p-scare', ICON.skull, 'Scare All', 'scareAll', PRICES.scareAll)
-  power('p-ann', ICON.megaphone, 'Announce', 'announce', PRICES.announce, () => openAnnounce())
   power('p-emoji', ICON.emoji, 'Emoji', 'emoji', PRICES.emoji, () => openEmoji())
 
+  // Top centre: Reset Avatar (free, puts you back somewhere safe for the phase you're in) and
+  // Skip To End (coins: straight to the landing on your planet).
   const top = el('div', 'hud-top', '', play)
-  const board = el('button', 'board', `<span class="ico">${ICON.rocket}</span><span class="lbl">Board The Plane</span>${coinTag(PRICES.boardPlane)}`, top)
-  tap(board, () => confirmBuy('Board The Plane', PRICES.boardPlane, () => onAction('boardPlane'), 'Skip the line and check in right now.', () => onAction('canBoard')))
+  const topRow = el('div', 'top-row', '', top)
+  const resetBtn = el('button', 'tbtn t-reset', `<span class="ico">${ICON.reset}</span><span class="lbl">Reset Avatar</span>`, topRow)
+  tap(resetBtn, () => {
+    sfx('pop')
+    onAction('resetAvatar')
+  })
+  const board = el('button', 'tbtn t-end', `<span class="ico">${ICON.skipEnd}</span><span class="lbl">Skip To End</span>`, topRow)
+  tap(board, () => confirmBuy('Skip To End', PRICES.skipToEnd, () => onAction('skipToEnd'), 'Skip every line and fly straight to your planet!', () => onAction('canSkipToEnd')))
+  // The trip progress bar (HOME -> ??? -> planet name) under the top buttons.
+  const trip = el('div', 'trip-bar', '<div class="tb-track"><i class="tb-fill"></i><span class="tb-rocket">🚀</span></div><div class="tb-labels"><span class="tb-from">HOME</span><span class="tb-to">???</span></div>', top)
   const planeTimer = el('div', 'plane-timer', '<span class="pt-l"></span><span class="pt-t"></span>', top)
   const inLine = el('div', 'inline-pill', "You're in line!", top)
   const hintEl = el('div', 'hint-pill', '', top)
@@ -124,8 +137,22 @@ export function createHud({ onAction }) {
 
   const bottom = el('div', 'hud-bottom', '', play)
   const pos = el('div', 'pos', '', bottom)
-  const skipLine = el('button', 'skipline', `<span>Skip Line</span>${coinTag(PRICES.skipLine)}`, bottom)
-  tap(skipLine, () => confirmBuy('Skip Line', PRICES.skipLine, () => onAction('skipLine'), 'Jump straight to the front of the line.'))
+  const lineRow = el('div', 'line-row', '', bottom)
+  const skipLine = el('button', 'skipline', `<span>Skip Line</span>${coinTag(PRICES.skipLine)}`, lineRow)
+  tap(skipLine, () => {
+    if (store.data.freeSkips > 0) {
+      sfx('pop')
+      return onAction('skipLine', 'free')
+    }
+    confirmBuy('Skip Line', PRICES.skipLine, () => onAction('skipLine'), 'Jump straight to the front of the line.')
+  })
+  const sabotage = el('button', 'skipline sabotage', `<span>Sabotage</span>${coinTag(PRICES.sabotage)}`, lineRow)
+  tap(sabotage, () => confirmBuy('Sabotage', PRICES.sabotage, () => onAction('sabotage'), 'Throw banana peels down the line: everyone ahead of you slips and you sneak up 3 places!', () => onAction('canSabotage')))
+  const refreshSkips = () => {
+    const n = store.data.freeSkips || 0
+    skipLine.querySelector('.price')?.remove()
+    skipLine.insertAdjacentHTML('beforeend', n > 0 ? `<span class="price free">FREE x${n}</span>` : coinTag(PRICES.skipLine))
+  }
   // Bottom action: "Plane arriving in 2:21" + Skip Time, "Seat 24E | Cruising..." + Skip Time, Fly Again.
   const act = el('div', 'hud-act', '<div class="act-slot"></div><div class="act-l"></div><button class="act-b"><span class="act-t"></span><span class="act-p"></span></button>', play)
   const actSlot = act.querySelector('.act-slot') // extra controls above the label (the seat bar on board)
@@ -143,6 +170,17 @@ export function createHud({ onAction }) {
   const pass = el('div', 'pass', '', root)
   let passTimer = 0
   tap(pass, () => pass.classList.toggle('tucked'))
+  // Hotbar slot "1 · Rocket Entry Pass" + its card: unused now (the rocket game has no entry pass), always hidden.
+  const passSlot = el('button', 'pass-slot', `<i>1</i><span class="ico">${ICON.pass}</span><span class="ps-l">Rocket Entry Pass</span>`, play)
+  tap(passSlot, () => {
+    sfx('pop')
+    pass.classList.toggle('tucked')
+  })
+  // Phase headline (BLAST OFF!, WE'RE IN SPACE! ...) + subline, the landing card and a big timer line.
+  const head = el('div', 'headline', '<div class="hl-t"></div><div class="hl-s"></div>', root)
+  let headTimer = 0
+  const landCard = el('div', 'land-card', '', root)
+  const bigTimerEl = el('div', 'big-timer', '', root)
 
   const mute = el('button', 'mute', isMuted() ? ICON.mute : ICON.sound, root)
   tap(mute, () => {
@@ -198,7 +236,7 @@ export function createHud({ onAction }) {
     // it keeps clear of the toolbar row only, not the chat feed under it - on portrait phones that
     // feed would push it a third of the way down, over the player.
     const toolbarRow = areas.filter((a) => a.top < 40)
-    const [x, y] = topSpot(toolbarRow, Math.max(90, board.offsetWidth / 2 || 125) + 6, bandR, rightCol)
+    const [x, y] = topSpot(toolbarRow, Math.max(150, topRow.offsetWidth / 2 || 190) + 6, bandR, rightCol)
     const [bx, by] = topSpot(areas, Math.max(120, (jobBanner?.offsetWidth || 0) / 2 || 200) + 6, bandR, 64)
     const s = root.style
     s.setProperty('--rz-left', `${left}px`)
@@ -273,13 +311,14 @@ export function createHud({ onAction }) {
     }
     if (e.type === 'broke') {
       sfx('error')
-      toast(`Not enough coins! You need ${e.need}. Check in to earn more.`)
+      toast(`Not enough coins! You need ${e.need}. Launch to new planets and claim gifts to earn more.`)
       coins.classList.remove('shake')
       void coins.offsetWidth
       coins.classList.add('shake')
     }
     refreshRoles()
     refreshDaily()
+    refreshSkips()
   })
 
   // --- Small helpers ---------------------------------------------------------------------------
@@ -361,14 +400,16 @@ export function createHud({ onAction }) {
     const n = windows.claimable()
     dot.style.display = n ? 'flex' : 'none'
     dot.textContent = n > 1 ? n : '!'
+    giftDot.style.display = windows.giftsReady() ? 'flex' : 'none'
+    awardDot.style.display = windows.awardsReady() ? 'flex' : 'none'
   }
   onNetChange(refreshDaily)
-  setInterval(refreshDaily, 30_000)
+  setInterval(refreshDaily, 5_000)
 
   // Announce (paid power) or, for the pilot job, a free captain's announcement.
   function openAnnounce({ pilot = false } = {}) {
     const body = openWin(pilot ? "Captain's Announcement" : 'Announce', 'w-ann', pilot ? 'yellow' : 'blue')
-    el('p', 'desc', pilot ? 'Speak to the whole airport (everyone in the server hears it). Free for the pilot!' : 'Say something over the airport speakers. Everyone in the server hears it!', body)
+    el('p', 'desc', pilot ? 'Speak to the whole spaceport (everyone in the server hears it). Free for the pilot!' : 'Say something over the spaceport speakers. Everyone in the server hears it!', body)
     const input = el('input', 'ann-input', '', body)
     input.maxLength = 60
     input.placeholder = pilot ? 'This is your captain speaking...' : 'Attention passengers...'
@@ -414,18 +455,11 @@ export function createHud({ onAction }) {
     }
   }
 
-  function boardingPass(d, r = null) {
-    if (!d) {
-      pass.className = 'pass'
-      return
-    }
-    pass.innerHTML = `<div class="ph"><span>${AIRLINE}</span><span>BOARDING PASS</span></div>
-      <div class="pb"><div><small>flight</small><b>${d.flight}</b></div><div><small>to</small><b>${d.city}</b></div><div><small>gate</small><b>${d.gate}</b></div><div><small>seat</small><b>${r?.seat ?? '13A'}</b></div></div>
-      <div class="pf"><span>${d.time}</span><span>${(r?.cls ?? 'ECONOMY').toLowerCase()}</span><span class="bar"></span></div>`
-    pass.className = 'pass show'
-    sfx('pop')
+  // The rocket game has no entry pass: the card and its hotbar slot never show (callers stay as-is).
+  function boardingPass() {
     clearTimeout(passTimer)
-    passTimer = setTimeout(() => pass.classList.add('tucked'), 7000)
+    pass.className = 'pass'
+    passSlot.classList.remove('show')
   }
 
   function announce(text) {
@@ -437,6 +471,7 @@ export function createHud({ onAction }) {
 
   refreshRoles()
   refreshDaily()
+  refreshSkips()
 
   return {
     root,
@@ -476,9 +511,10 @@ export function createHud({ onAction }) {
         fade.style.opacity = a
       },
     },
-    setLine(n) {
+    // n = your place (null hides the line row); text replaces "Position In Line: #n".
+    setLine(n, text = null) {
       root.classList.toggle('in-line', n != null)
-      if (n != null) pos.textContent = `Position In Line: #${n}`
+      if (n != null) pos.textContent = text ?? `Position In Line: #${n}`
     },
     big,
     toast,
@@ -531,6 +567,50 @@ export function createHud({ onAction }) {
     showBoard(on) {
       board.style.display = on ? '' : 'none'
     },
+    // The trip bar: k 0..1 along HOME -> dest (null hides it).
+    tripBar(k, dest = '???') {
+      trip.classList.toggle('show', k != null)
+      if (k == null) return
+      trip.style.setProperty('--k', Math.max(0, Math.min(1, k)))
+      const to = trip.querySelector('.tb-to')
+      if (to.textContent !== dest) to.textContent = dest
+    },
+    // Big phase headline: title + subline in a colour (gold | red | cyan | white | purple | orange | green).
+    headline(t, s = '', color = 'gold', dur = 3) {
+      clearTimeout(headTimer)
+      if (!t) {
+        head.classList.remove('show')
+        return
+      }
+      head.querySelector('.hl-t').textContent = t
+      head.querySelector('.hl-s').textContent = s
+      head.className = `headline ${color}`
+      void head.offsetWidth
+      head.classList.add('show')
+      if (dur > 0) headTimer = setTimeout(() => head.classList.remove('show'), dur * 1000)
+    },
+    // "YOU LANDED ON ..." card (null hides it).
+    landCard(d) {
+      if (!d) {
+        landCard.classList.remove('show')
+        return
+      }
+      landCard.innerHTML = `<small>YOU LANDED ON</small><b>${d.name.toUpperCase()}</b><span class="lc-r" style="color:${d.rarityColor}">${d.rarity}</span><p>${d.desc}</p><em>+${d.coins} Coins</em>`
+      landCard.classList.remove('show')
+      void landCard.offsetWidth
+      landCard.classList.add('show')
+    },
+    // A big outlined line low in the middle ("Rocket Home 2:59", "Until Liftoff 2:19"); null hides it.
+    bigTimer(text) {
+      bigTimerEl.classList.toggle('show', !!text)
+      if (text && bigTimerEl.textContent !== text) bigTimerEl.textContent = text
+    },
+    // The "1 Rocket Entry Pass" hotbar slot.
+    entryPass() {
+      passSlot.classList.remove('show')
+    },
+    refreshSkips,
+    windows: () => windows,
     nowBoarding(on, text = 'now boarding') {
       nb.querySelector('.nb-t').textContent = text
       nb.classList.toggle('show', on)

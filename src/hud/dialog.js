@@ -52,6 +52,13 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
   const line = el('span', 'ap-line', '', textRow)
   const kgEl = el('div', 'ap-kg', '', panel)
   const opts = el('div', 'ap-opts', '', wrap)
+  // "Cosmo" style (the rocket game): the line / question is big outlined text in the middle of the
+  // screen with the speaker's name under it and a countdown, the answers are grey bars on the right.
+  const cq = el('div', 'cq', '<div class="cq-t"></div><div class="cq-n"></div>', layer)
+  const cqText = cq.querySelector('.cq-t')
+  const cqName = cq.querySelector('.cq-n')
+  let cosmo = false
+  let timeLeft = null
   const foot = el('div', 'ap-foot', '', layer)
   const footCount = el('div', 'ap-count', '', foot)
   const footBtn = el('button', 'ap-skip', '', foot)
@@ -60,9 +67,13 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
 
   let typing = null
   let skipTyping = false
+  const show = (t) => {
+    line.textContent = t
+    cqText.textContent = timeLeft != null && cosmo ? `${t}  (${timeLeft.toFixed(1)}s)` : t
+  }
   function type(text) {
     clearInterval(typing)
-    line.textContent = ''
+    show('')
     skipTyping = false
     return new Promise((resolve) => {
       let i = 0
@@ -70,7 +81,7 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
       typing = setInterval(() => {
         if (skipTyping) i = text.length
         else i++
-        line.textContent = text.slice(0, i)
+        show(text.slice(0, i))
         if (i % 3 === 1 && i < text.length) sfx('talk', { f: 520 + Math.random() * 260 })
         if (i >= text.length) {
           clearInterval(typing)
@@ -81,6 +92,7 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
   }
   // Tapping the panel finishes the current line at once.
   tap(panel, () => (skipTyping = true))
+  cq.addEventListener('pointerdown', () => (skipTyping = true))
 
   let keyHandler = null
   let cancelAsk = null
@@ -89,7 +101,11 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
   })
 
   const api = {
-    open(roleText = 'check-in agent', initials = 'SH', color = '#2f7fe0') {
+    open(roleText = 'check-in agent', initials = 'SH', color = '#2f7fe0', { style = '' } = {}) {
+      cosmo = style === 'cosmo'
+      layer.classList.toggle('cosmo', cosmo)
+      cqName.textContent = roleText
+      cqText.textContent = ''
       role.textContent = roleText
       avatar.textContent = initials
       avatar.style.setProperty('--c', color)
@@ -142,20 +158,40 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
       await wait(holdFor * 1000)
     },
     // Question + answer buttons. answers: [{ label, style, price, icon }]. Resolves to the index.
-    async ask(text, answers, { numbered = true } = {}) {
+    // time: seconds to answer (cosmo style shows "(4.9s)"); when it runs out a random answer is picked.
+    async ask(text, answers, { numbered = true, time = null } = {}) {
       mood.innerHTML = ''
       opts.innerHTML = ''
       wrap.classList.add('asking')
+      timeLeft = null
       await type(text)
       return new Promise((resolve) => {
         const styles = ['blue', 'purple', 'orange']
         const buttons = answers.map((a, i) => {
-          const b = el('button', `ap-opt ${a.style ?? styles[i % 3]}`, `${numbered ? `<span class="num">${i + 1}</span>` : ''}${a.icon ? `<span class="oi">${a.icon}</span>` : ''}<span class="ol">${a.label}</span>${a.price ? coin(a.price) : ''}`, opts)
+          const num = cosmo && numbered ? `<span class="cnum">${i + 1}.)</span>` : numbered ? `<span class="num">${i + 1}</span>` : ''
+          const b = el('button', `ap-opt ${a.style ?? styles[i % 3]}`, `${num}${a.icon ? `<span class="oi">${a.icon}</span>` : ''}<span class="ol">${a.label}</span>${a.price ? coin(a.price) : ''}`, opts)
           b.style.animationDelay = `${i * 60}ms`
           return b
         })
+        let timer = 0
+        if (time) {
+          timeLeft = time
+          show(text)
+          let lastTick = Math.ceil(time)
+          timer = setInterval(() => {
+            timeLeft = Math.max(0, timeLeft - 0.1)
+            show(text)
+            if (Math.ceil(timeLeft) !== lastTick) {
+              lastTick = Math.ceil(timeLeft)
+              if (lastTick <= 3 && lastTick > 0) sfx('beep', { vol: 0.12, f: 1200 })
+            }
+            if (timeLeft <= 0) pick(Math.floor(Math.random() * buttons.length))
+          }, 100)
+        }
         const pick = (i) => {
           if (i < 0 || i >= buttons.length) return
+          clearInterval(timer)
+          timeLeft = null
           keyHandler = null
           sfx('select')
           buttons.forEach((b, k) => b.classList.add(k === i ? 'picked' : 'gone'))
@@ -165,6 +201,8 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
         buttons.forEach((b, i) => tap(b, () => pick(i)))
         keyHandler = pick
         cancelAsk = () => {
+          clearInterval(timer)
+          timeLeft = null
           keyHandler = null
           opts.innerHTML = ''
           resolve(-1)
@@ -245,11 +283,11 @@ export function createDialog(root, { sfx, typeSpeed = 40, hold = 0.9 }) {
         const bp = el(
           'div',
           'bp',
-          `<div class="bp-head"><span>${d.airline}</span><span>BOARDING PASS</span></div>
+          `<div class="bp-head"><span>${d.airline}</span><span>ROCKET ENTRY PASS</span></div>
           <div class="bp-body"><div class="bp-main">
             <small>PASSENGER</small><b class="name">${d.passenger}</b>
             <div class="route"><div><b>${d.from}</b><small>${d.fromName}</small></div><span class="arrow">✈</span><div><b>${d.to}</b><small>${d.toName}</small></div></div>
-            <div class="row"><div><small>FLIGHT</small><b>${d.flight}</b></div><div><small>GATE</small><b>${d.gate}</b></div><div><small>BOARDING</small><b>NOW</b></div><div><small>CLASS</small><b>${d.cls}</b></div></div>
+            <div class="row"><div><small>ROCKET</small><b>${d.flight}</b></div><div><small>PAD</small><b>${d.gate}</b></div><div><small>BOARDING</small><b>NOW</b></div><div><small>CLASS</small><b>${d.cls}</b></div></div>
           </div><div class="bp-stub"><small>SEAT</small><b class="bseat">${d.seat}</b><div class="barcode"></div></div></div>
           <div class="stamp">CHECKED IN</div>`,
           back,

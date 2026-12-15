@@ -21,6 +21,7 @@ import {
   Group,
   LatheGeometry,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   Shape,
@@ -409,6 +410,177 @@ export function makeCar({ color = '#f6b800', taxi = false, glow = false } = {}) 
     },
     signMat,
   }
+}
+
+// --- Hover car / hover taxi ---------------------------------------------------------------------
+// A chunky rounded pod on four glowing hover pads (no wheels): body-colour hull with a nose cowl and
+// tail fins, a tinted bubble canopy, a neon waistline, light bars, and a soft glow pool on the ground
+// that fades with ride height. Same local frame and API as makeCar (root, body, wheels (empty), door,
+// wheelRadius, setBrake, signMat) plus setHover(k, height) and `pool`. The body group's origin is the
+// bottom of the pads: set body.position.y to the ride height (HOVER_LANDED .. HOVER_CRUISE).
+export const HOVER_LANDED = 0.04
+export const HOVER_CRUISE = 0.75
+const HOVER_GLASS = () => mat('hoverGlass', () => new MeshStandardMaterial({ color: '#5a68d8', emissive: '#1c2470', emissiveIntensity: 0.5, roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0.82, depthWrite: false }))
+const HOVER_NEON = () => mat('hoverNeon', () => new MeshBasicMaterial({ color: new Color('#7ef6ff').multiplyScalar(1.5) }))
+const HOVER_SIGN = () => mat('hoverSignSide', () => new MeshStandardMaterial({ color: '#f3e3b4', roughness: 0.5 }))
+const PAD_Y = 0.16 // hull bottom above the pad bottoms
+const DOOR_Z0 = -0.12 // hinge (front edge of the rear-right door)
+const DOOR_LEN = 1.24
+
+const hoverShells = new Map()
+function hoverShell(taxi) {
+  if (hoverShells.has(taxi)) return hoverShells.get(taxi)
+  const g = new Group()
+  const B = BODY()
+  const y0 = PAD_Y
+  // Hull, nose cowl, tail deck, fins with red tips.
+  add(g, rbox(1.9, 0.74, 4.5, 0.2, 3), B, 0, y0 + 0.37, 0)
+  add(g, rbox(1.62, 0.34, 1.25, 0.15, 2), B, 0, y0 + 0.8, 1.5)
+  add(g, rbox(1.62, 0.36, 1.05, 0.16, 2), B, 0, y0 + 0.82, -1.72)
+  for (const s of [-1, 1]) {
+    add(g, rbox(0.07, 0.34, 0.5, 0.03, 1), B, s * 0.7, y0 + 1.1, -2.0, -0.6)
+    add(g, new BoxGeometry(0.08, 0.06, 0.12), TAIL(), s * 0.7, y0 + 1.25, -2.16)
+  }
+  // Bubble canopy over a dark rim; seats inside.
+  add(g, new SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.8, 0.62, 1.45), HOVER_GLASS(), 0, y0 + 0.74, -0.15)
+  dk(g, rbox(1.64, 0.07, 2.96, 0.03, 1), '#1b1d2a', 0, y0 + 0.76, -0.15)
+  for (const s of [-1, 1]) dk(g, rbox(0.5, 0.5, 0.14, 0.06, 1), '#3b3f5c', s * 0.36, y0 + 1.0, 0.35, -0.2)
+  dk(g, rbox(1.3, 0.46, 0.16, 0.06, 1), '#3b3f5c', 0, y0 + 0.98, -0.95, -0.2)
+  // Light bars front + back (the brake bar is a per-car mesh), neon waistline along the flat sides.
+  add(g, rbox(1.2, 0.09, 0.06, 0.03, 1), HEAD(), 0, y0 + 0.4, 2.245)
+  dk(g, rbox(1.36, 0.2, 0.05, 0.05, 1), '#1b1d2a', 0, y0 + 0.4, -2.23)
+  const stripe = (x, z0, z1) => add(g, new BoxGeometry(0.03, 0.07, z1 - z0), HOVER_NEON(), x, y0 + 0.5, (z0 + z1) / 2)
+  stripe(0.952, -1.95, 1.95)
+  if (taxi) {
+    stripe(-0.952, DOOR_Z0, 1.95)
+    stripe(-0.952, -1.95, DOOR_Z0 - DOOR_LEN)
+  } else stripe(-0.952, -1.95, 1.95)
+  // Hover pads: rounded dark pods at the corners (their glowing discs are a per-car mesh).
+  const pod = lathe([[0, 0], [0.26, 0], [0.33, 0.05], [0.34, 0.16], [0.3, 0.22], [0, 0.22]], 12)
+  for (const x of [-0.7, 0.7]) for (const z of [-1.45, 1.45]) dk(g, pod.clone(), '#23253a', x, 0.0, z)
+
+  if (taxi) {
+    const chk = mat('checkers', () => new MeshStandardMaterial({ map: tex(paintCheckers(), { repeatX: 3, repeatY: 1 }), roughness: 0.5 }))
+    const strip = (x, z0, z1) => {
+      const geo = new PlaneGeometry(z1 - z0, 0.11)
+      geo.rotateY(x > 0 ? Math.PI / 2 : -Math.PI / 2)
+      add(g, geo, chk, x, y0 + 0.3, (z0 + z1) / 2)
+    }
+    strip(0.953, -1.6, 1.6)
+    strip(-0.953, DOOR_Z0, 1.6)
+    // Dark cabin opening behind the door.
+    dk(g, new PlaneGeometry(DOOR_LEN - 0.06, 0.6).rotateY(-Math.PI / 2), '#141522', -0.956, y0 + 0.42, DOOR_Z0 - DOOR_LEN / 2)
+    // Roof sign on a little mast above the canopy.
+    dk(g, new BoxGeometry(0.08, 0.16, 0.08), '#202226', 0, y0 + 1.42, -0.3)
+    add(g, rbox(0.26, 0.22, 0.62, 0.03, 1), HOVER_SIGN(), 0, y0 + 1.6, -0.3)
+  }
+  const baked = bake(g, true)
+  hoverShells.set(taxi, baked)
+  return baked
+}
+
+let hoverDoorProto = null
+function hoverDoor() {
+  if (hoverDoorProto) return hoverDoorProto
+  const d = new Group()
+  const zc = -DOOR_LEN / 2
+  add(d, rbox(0.07, 0.62, DOOR_LEN, 0.03, 2), BODY(), -0.02, PAD_Y + 0.4, zc)
+  add(d, rbox(0.05, 0.4, DOOR_LEN - 0.2, 0.04, 1), HOVER_GLASS(), 0.06, PAD_Y + 0.94, zc, 0, 0, -0.32)
+  add(d, new BoxGeometry(0.03, 0.07, DOOR_LEN - 0.04), HOVER_NEON(), -0.058, PAD_Y + 0.5, zc)
+  add(d, new BoxGeometry(0.035, 0.04, 0.16), CHROME(), -0.07, PAD_Y + 0.62, zc - 0.3)
+  const geo = new PlaneGeometry(DOOR_LEN - 0.1, 0.11)
+  geo.rotateY(-Math.PI / 2)
+  add(d, geo, mat('checkers', () => new MeshStandardMaterial({ map: tex(paintCheckers(), { repeatX: 3, repeatY: 1 }), roughness: 0.5 })), -0.057, PAD_Y + 0.3, zc)
+  hoverDoorProto = bake(d, true)
+  return hoverDoorProto
+}
+
+let hoverPadGeo = null
+let hoverBrakeGeo = null
+let hoverSignGeo = null
+let poolTex = null
+export function makeHoverCar({ color = '#ffc21a', taxi = false, glow = false, padColor = '#7ef6ff' } = {}) {
+  const root = new Group()
+  const body = new Group()
+  root.add(body)
+  const bodyMat = paint(color)
+  body.add(cloneWith(hoverShell(taxi), bodyMat))
+
+  const brakeMat = new MeshStandardMaterial({ color: '#7a0d12', emissive: '#ff1a24', emissiveIntensity: 0.9, roughness: 0.3 })
+  if (!hoverBrakeGeo) hoverBrakeGeo = rbox(1.2, 0.09, 0.05, 0.03, 1).translate(0, PAD_Y + 0.4, -2.26)
+  body.add(new Mesh(hoverBrakeGeo, brakeMat))
+  if (glow) {
+    const g = glowSprite('#fff2c8', 1.4)
+    g.position.set(0, PAD_Y + 0.4, 2.45)
+    body.add(g)
+  }
+  const brakeGlow = glow ? glowSprite('#ff3030', 1.0) : null
+  if (brakeGlow) {
+    brakeGlow.position.set(0, PAD_Y + 0.4, -2.45)
+    brakeGlow.material.opacity = 0.2
+    body.add(brakeGlow)
+  }
+
+  // Glowing pad discs (face down) + the glow pool on the ground (not tilted with the body).
+  const padBase = new Color(padColor)
+  const padMat = new MeshBasicMaterial({ color: padBase.clone().multiplyScalar(1.6) })
+  if (!hoverPadGeo) hoverPadGeo = mergeGeometries([-0.7, 0.7].flatMap((x) => [-1.45, 1.45].map((z) => new CircleGeometry(0.25, 14).rotateX(Math.PI / 2).translate(x, -0.005, z))))
+  body.add(new Mesh(hoverPadGeo, padMat))
+  if (!poolTex) {
+    poolTex = new CanvasTexture(paintSoftDot(64))
+    poolTex.colorSpace = SRGBColorSpace
+  }
+  const pool = new Mesh(new PlaneGeometry(2.8, 5.4).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: poolTex, color: padColor, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false }))
+  pool.position.y = 0.025
+  pool.renderOrder = 1
+  root.add(pool)
+
+  let signMat = null
+  if (taxi) {
+    if (!signTex) signTex = tex(paintTaxiSign())
+    if (!hoverSignGeo) hoverSignGeo = mergeGeometries([1, -1].map((s) => new PlaneGeometry(0.57, 0.18).toNonIndexed().rotateY(s * Math.PI / 2).translate(s * 0.132, PAD_Y + 1.6, -0.3)))
+    signMat = new MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: '#ffffff', emissiveIntensity: 0.6, roughness: 0.4 })
+    body.add(new Mesh(hoverSignGeo, signMat))
+  }
+
+  // Rear-right door on a hinge at its front edge; opens with a positive rotation.y.
+  let door = null
+  if (taxi) {
+    door = new Group()
+    door.position.set(-0.97, 0, DOOR_Z0)
+    door.add(cloneWith(hoverDoor(), bodyMat))
+    body.add(door)
+  }
+
+  body.position.y = HOVER_CRUISE
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = o !== pool
+      o.receiveShadow = o !== pool
+    }
+  })
+  const api = {
+    root,
+    body,
+    wheels: [],
+    door,
+    wheelRadius: 0.36,
+    pool,
+    signMat,
+    setBrake(k) {
+      brakeMat.emissiveIntensity = 0.9 + k * 4
+      if (brakeGlow) brakeGlow.material.opacity = 0.2 + k * 0.8
+    },
+    // k: thrust 0..1+ (pad brightness); h: ride height (the ground glow fades as it rises).
+    setHover(k, h = body.position.y) {
+      padMat.color.copy(padBase).multiplyScalar(0.5 + k * 1.4)
+      pool.material.opacity = Math.max(0, Math.min(0.85, (0.2 + k * 0.6) / (1 + h * 0.9)))
+      const s = 1 + h * 0.35
+      pool.scale.set(s, 1, s)
+    },
+  }
+  api.setHover(1)
+  return api
 }
 
 // --- Bus ----------------------------------------------------------------------------------
