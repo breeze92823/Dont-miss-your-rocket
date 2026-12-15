@@ -718,6 +718,8 @@ export function turbineLoop() {
 // setIndoor(0..1) crossfades and opens the reverb.
 let amb = null
 export function startAmbience() {
+  // Background ambience (traffic rumble, breeze, crowd murmur, birds, PA) is disabled on purpose.
+  if (true) return
   if (!A.ctx || amb) return
   const ctx = A.ctx
   const bed = (kind, type, f, q, vol) => {
