@@ -263,6 +263,7 @@ export function createBoarding({ scene, crowd, gates, secHall, hud, store, queue
     hud.confirm('Skip', PRICES.skipWait, go, 'Skip the wait: boarding opens right now.')
   }
   function waitHud() {
+    if (hud.roomAction) return // eating / training owns the button (canteen.js, gym.js)
     hud.action({ label: `Until Boarding ${clock(st.wait)}`, text: 'Skip', color: 'gold', price: store.data.freeSkips > 0 ? 0 : PRICES.skipWait, onTap: skipTime })
   }
   function clearHud() {

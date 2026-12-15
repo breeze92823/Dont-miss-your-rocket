@@ -29,7 +29,26 @@ const defaults = () => ({
   playMin: 0,
   stats: { launches: 0, checkins: 0, sabotages: 0, planets: [], best: 0, coinsEarned: 0 },
   awards: [],
+  // Canteen + Training Room: owned gym stations, puke colours (owned + worn), body weight, daily quests.
+  rooms: { gear: ['dumbbell'], pukes: ['classic'], puke: 'classic', weight: 0, quests: { day: -1, ids: [], base: {}, done: [] } },
 })
+const roomsOf = (src) => {
+  const d = defaults().rooms
+  const r = src && typeof src === 'object' ? src : {}
+  const q = r.quests && typeof r.quests === 'object' ? r.quests : {}
+  return {
+    gear: isList(r.gear) && r.gear.length ? [...new Set(['dumbbell', ...r.gear])] : d.gear,
+    pukes: isList(r.pukes) && r.pukes.length ? [...new Set(['classic', ...r.pukes])] : d.pukes,
+    puke: typeof r.puke === 'string' ? r.puke : d.puke,
+    weight: Number.isFinite(r.weight) ? Math.max(0, Math.min(1, r.weight)) : 0,
+    quests: {
+      day: Number.isInteger(q.day) ? q.day : -1,
+      ids: isList(q.ids) ? [...q.ids] : [],
+      base: q.base && typeof q.base === 'object' ? { ...q.base } : {},
+      done: isList(q.done) ? [...q.done] : [],
+    },
+  }
+}
 
 const data = defaults()
 const listeners = new Set()
@@ -91,6 +110,10 @@ export const store = {
     if (!data[list].includes(id)) data[list].push(id)
     save()
     emit({ type: 'own', list, id })
+  },
+  // Changed in place (data.rooms ...): just save.
+  touch() {
+    save()
   },
   set(key, value) {
     data[key] = value
@@ -202,6 +225,7 @@ export const store = {
       playMin: Math.floor(data.playMin * 10) / 10,
       stats: { ...data.stats, planets: [...data.stats.planets] },
       awards: [...data.awards],
+      rooms: roomsOf(data.rooms),
     }
   },
   // Loads a save (server doc or browser save); missing fields keep a fresh player's values.
@@ -227,6 +251,11 @@ export const store = {
     const st = src.stats && typeof src.stats === 'object' ? src.stats : {}
     data.stats = { ...d.stats, ...st, planets: isList(st.planets) ? [...st.planets] : [] }
     data.awards = isList(src.awards) ? [...src.awards] : []
+    // in place: canteen.js / gym.js / belly.js / quests.js hold on to these objects
+    const rooms = roomsOf(src.rooms)
+    Object.assign(data.rooms.quests, rooms.quests)
+    rooms.quests = data.rooms.quests
+    Object.assign(data.rooms, rooms)
     emit({ type: 'hydrate' })
     emit({ type: 'coins', delta: 0 })
   },

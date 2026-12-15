@@ -676,6 +676,10 @@ export function createJourney({ scene, hud, fx, store, camera, shake, music, cap
     get mode() {
       return st.mode
     },
+    // seconds into the current phase (the flight's script time while flying)
+    get t() {
+      return st.t
+    },
     get dest() {
       return st.dest
     },
@@ -712,6 +716,14 @@ export function createJourney({ scene, hud, fx, store, camera, shake, music, cap
       return ['exitFade', 'walk', 'lift', 'count', 'flight', 'landing', 'home'].includes(st.mode)
     },
     ready,
+    // Last call ran out (main.js): the rocket left without you. Back to square one.
+    miss() {
+      if (st.mode !== 'exit') return false
+      st.mode = 'off'
+      if (exitMarker) exitMarker.visible = false
+      onHome?.()
+      return true
+    },
     skipLine,
     // in the outdoor boarding line (Skip Line / Sabotage)
     get inLine() {

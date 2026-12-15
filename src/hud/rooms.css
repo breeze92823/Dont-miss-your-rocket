@@ -1,0 +1,535 @@
+/* Canteen + Training Room HUD (belly.js, canteen.js, gym.js, quests.js, main.js last call).
+   Relative units, safe-area aware; tap targets >= 44px; nothing hover-only. */
+
+/* --- Body meters: tummy jar + energy bar + strength, on the right edge mid-height ------------------ */
+.rm-meters {
+  display: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.2em 0.7em;
+  border-radius: 999px;
+  background: rgba(20, 33, 61, 0.45);
+  font-size: var(--u);
+  pointer-events: none;
+}
+.rm-meters.show {
+  display: flex;
+  animation: rm-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes rm-in {
+  from { transform: scale(0.5); opacity: 0; }
+}
+.win-open .rm-meters,
+.mode-cutscene .rm-meters {
+  display: none;
+}
+.rm-lbl {
+  font-weight: 700;
+  font-size: 0.85em;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.22em var(--ink);
+}
+.rm-belly,
+.rm-stam {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3em;
+}
+.rm-jar {
+  position: relative;
+  width: clamp(30px, 4.6vmin, 42px);
+  height: clamp(34px, 5.2vmin, 48px);
+  border-radius: 42% 42% 48% 48%;
+  background: rgba(20, 33, 61, 0.55);
+  border: 3px solid var(--ink);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.4);
+}
+.rm-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  background: linear-gradient(#a5ff4a, #3fbf2a);
+  transition: transform 0.25s cubic-bezier(0.2, 1.6, 0.4, 1), background 0.3s;
+}
+.rm-jar[data-zone='stuffed'] .rm-fill {
+  background: linear-gradient(#ffe14d, #ff9d2e);
+}
+.rm-jar[data-zone='danger'] .rm-fill {
+  background: linear-gradient(#ff6a4a, #c41a1a);
+}
+.rm-jar[data-zone='danger'] {
+  animation: rm-wobble 0.45s ease-in-out infinite;
+}
+.rm-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(16px, 2.6vmin, 24px);
+}
+@keyframes rm-wobble {
+  0%, 100% { transform: scale(1, 1) rotate(0); }
+  30% { transform: scale(1.12, 0.9) rotate(-4deg); }
+  65% { transform: scale(0.92, 1.1) rotate(4deg); }
+}
+.rm-bar {
+  width: clamp(46px, 7vmin, 70px);
+  height: 12px;
+  border-radius: 8px;
+  background: rgba(20, 33, 61, 0.6);
+  border: 2px solid var(--ink);
+  overflow: hidden;
+}
+.rm-bar i {
+  display: block;
+  height: 100%;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #4fd6ff, #2b8dff);
+  transition: transform 0.2s;
+}
+.rm-bar.low i {
+  background: linear-gradient(90deg, #ff6a4a, #c41a1a);
+  animation: rm-blink 0.6s steps(2) infinite;
+}
+@keyframes rm-blink {
+  50% { opacity: 0.4; }
+}
+.rm-str b {
+  font-size: 1.05em;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.22em var(--ink);
+}
+
+/* --- Screen edges: danger (sick green pulse), dizzy (purple swirl), tired (red), puke flash ------- */
+.rm-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.rm-vignette.danger {
+  opacity: 1;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(120, 200, 40, 0.45) 100%);
+  animation: rm-pulse 1.1s ease-in-out infinite;
+}
+.rm-vignette.dizzy {
+  opacity: 1;
+  background: conic-gradient(from 0deg, rgba(199, 125, 255, 0.18), transparent 25%, rgba(41, 230, 255, 0.18) 50%, transparent 75%, rgba(199, 125, 255, 0.18));
+  animation: rm-spin 2.4s linear infinite;
+  inset: -50%;
+}
+.rm-vignette.green {
+  opacity: 1;
+  background: radial-gradient(ellipse at center, rgba(160, 220, 60, 0.12) 30%, rgba(90, 160, 20, 0.6) 100%);
+  animation: none;
+}
+body.rm-tired .hud::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 60%, rgba(200, 20, 20, 0.35) 100%);
+  animation: rm-pulse 1.6s ease-in-out infinite;
+}
+@keyframes rm-pulse {
+  50% { opacity: 0.55; }
+}
+@keyframes rm-spin {
+  to { transform: rotate(360deg); }
+}
+/* zero-G puke on your screen */
+.rm-splat {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.rm-splat.show {
+  animation: rm-splat 2.6s ease-out forwards;
+}
+.rm-splat i {
+  position: absolute;
+  border-radius: 46% 54% 40% 60% / 55% 45% 55% 45%;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.5), var(--c, #9acd32) 30%, color-mix(in srgb, var(--c, #9acd32) 70%, #000) 100%);
+  filter: blur(0.5px);
+}
+@keyframes rm-splat {
+  0% { opacity: 0; transform: scale(1.3); }
+  8% { opacity: 0.95; transform: scale(1); }
+  70% { opacity: 0.85; transform: translateY(2%); }
+  100% { opacity: 0; transform: translateY(6%); }
+}
+
+/* --- Floating numbers / words (hud/pop.js) --------------------------------------------------------- */
+.rm-pop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  font-weight: 700;
+  font-size: clamp(0.95rem, 2vmin + 0.4rem, 1.6rem);
+  white-space: nowrap;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.2em var(--ink);
+  opacity: 0;
+  pointer-events: none;
+}
+.rm-pop.go {
+  animation: rm-pop 1s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+}
+.rm-pop.gold {
+  color: #ffd84a;
+}
+.rm-pop.green {
+  color: #7cff6b;
+}
+.rm-pop.red {
+  color: #ff6a5a;
+}
+.rm-pop.big {
+  font-size: clamp(1.2rem, 3vmin + 0.5rem, 2.2rem);
+}
+.rm-pop.perfect {
+  background: linear-gradient(90deg, #ffd84a, #ff6ac1, #4fd6ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0;
+  filter: drop-shadow(0 0 2px #14213d) drop-shadow(0 2px 0 #14213d);
+}
+@keyframes rm-pop {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.4); }
+  15% { opacity: 1; transform: translate(-50%, -60%) scale(1.25); }
+  30% { transform: translate(-50%, -70%) scale(1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), -260%) scale(0.9); }
+}
+
+/* --- Canteen windows: menu, Puke-O-Matic ------------------------------------------------------------- */
+.w-canteen .cn-special {
+  margin: 0 0 0.6em;
+  text-align: center;
+  font-weight: 600;
+  color: #6b3a1f;
+}
+.cn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+  max-height: min(56dvh, 420px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.cn-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  min-height: 52px;
+  padding: 0.35em 0.7em;
+  border-radius: 0.6em;
+  background: #ffffff;
+  border: 3px solid #d9dee6;
+  box-shadow: 0 0.15em 0 #b8c0cc;
+  text-align: left;
+  color: var(--ink);
+  font-family: inherit;
+  transition: transform 0.1s;
+}
+.cn-item:active {
+  transform: scale(0.97);
+}
+.cn-item.r-rare {
+  border-color: #4fb8ff;
+}
+.cn-item.r-epic {
+  border-color: #c77dff;
+  background: linear-gradient(#fff, #f6eaff);
+}
+.cn-item.r-legendary {
+  border-color: #ffd84a;
+  background: linear-gradient(#fffbe6, #ffefb0);
+  animation: cn-glow 1.6s ease-in-out infinite;
+}
+.cn-item.special {
+  box-shadow: 0 0 0 3px #ff6ac1, 0 0.15em 0 #b8c0cc;
+}
+.cn-item.worn {
+  border-color: #3fbf2a;
+}
+@keyframes cn-glow {
+  50% { box-shadow: 0 0 14px #ffd84a, 0 0.15em 0 #b8c0cc; }
+}
+.cn-ico {
+  font-size: 1.9em;
+  width: 1.5em;
+  text-align: center;
+  flex: none;
+}
+.cn-swatch {
+  height: 1.3em;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+}
+.cn-mid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+.cn-mid b {
+  font-size: 1.05em;
+}
+.cn-mid small {
+  font-size: 0.75em;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cn-price {
+  flex: none;
+  font-weight: 700;
+  color: #b07800;
+  white-space: nowrap;
+}
+.cn-price s {
+  opacity: 0.5;
+  font-weight: 500;
+}
+
+/* --- Training: the timing ring + the arm-wrestling tug -------------------------------------------- */
+.gy-ring {
+  --size: clamp(90px, 17vmin, 150px);
+  position: absolute;
+  left: 50%;
+  top: 41%;
+  width: var(--size);
+  height: var(--size);
+  transform: translate(-50%, -50%) scale(0.4);
+  opacity: 0;
+  transition: opacity 0.25s, transform 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+  pointer-events: none;
+}
+.gy-ring.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.gy-target,
+.gy-shrink {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.gy-target {
+  border: 6px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 3px var(--ink), 0 0 18px rgba(124, 255, 107, 0.6);
+  background: radial-gradient(circle, rgba(124, 255, 107, 0.18), transparent 70%);
+}
+.gy-shrink {
+  border: 5px solid #ffd84a;
+  box-shadow: 0 0 10px #ffd84a;
+}
+.gy-combo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(1.4rem, 4.5vmin, 2.6rem);
+  color: #ffd84a;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.18em var(--ink);
+}
+.gy-verb {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translate(-50%, 0.4em);
+  font-weight: 700;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.2em var(--ink);
+}
+.gy-ring.hit .gy-target {
+  animation: gy-hit 0.3s ease-out;
+}
+.gy-ring.perfect .gy-target {
+  animation: gy-perfect 0.4s ease-out;
+}
+.gy-ring.miss .gy-target {
+  animation: gy-miss 0.35s ease-out;
+}
+@keyframes gy-hit {
+  50% { transform: translate(-50%, -50%) scale(1.12); border-color: #7cff6b; }
+}
+@keyframes gy-perfect {
+  40% { transform: translate(-50%, -50%) scale(1.25); border-color: #ffd84a; box-shadow: 0 0 0 3px var(--ink), 0 0 40px #ffd84a; }
+}
+@keyframes gy-miss {
+  25% { transform: translate(-58%, -50%); border-color: #ff6a5a; }
+  75% { transform: translate(-42%, -50%); }
+}
+.gy-tug {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%) scale(0.5);
+  opacity: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-weight: 700;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.2em var(--ink);
+  transition: opacity 0.25s, transform 0.3s;
+  pointer-events: none;
+}
+.gy-tug.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.gy-tug-bar {
+  width: min(56vw, 360px);
+  height: 22px;
+  border-radius: 12px;
+  border: 3px solid var(--ink);
+  background: #ff4a3a;
+  overflow: hidden;
+}
+.gy-tug-bar i {
+  display: block;
+  height: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(0.5);
+  background: linear-gradient(90deg, #7cff6b, #3fbf2a);
+}
+
+/* --- Quests: tile + window --------------------------------------------------------------------------- */
+.t-quests {
+  background: linear-gradient(#ffe7a0, #e0a72e);
+}
+.t-quests .ico {
+  font-size: calc(var(--tile) * 0.42);
+  line-height: 1;
+}
+.qs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55em;
+}
+.qs-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.45em 0.6em;
+  border-radius: 0.6em;
+  background: #fff;
+  border: 3px solid #e0d2a8;
+  color: var(--ink);
+}
+.qs-row.done {
+  opacity: 0.6;
+}
+.qs-mid {
+  flex: 1;
+  min-width: 0;
+}
+.qs-mid b {
+  display: block;
+  margin-bottom: 0.3em;
+}
+.qs-bar {
+  position: relative;
+  height: 18px;
+  border-radius: 10px;
+  background: #e6e9f0;
+  overflow: hidden;
+}
+.qs-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #a5ff4a, #3fbf2a);
+}
+.qs-bar span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.75em;
+  font-weight: 700;
+}
+.qs-claim {
+  min-width: 64px;
+  min-height: 44px;
+  border-radius: 0.5em;
+  font-family: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: #9aa3b5;
+  border: 0;
+}
+.qs-claim.go {
+  background: linear-gradient(#a5ff4a, #2fa51f);
+  animation: nudge 2.2s ease-in-out infinite;
+}
+.qs-foot {
+  text-align: center;
+  margin: 0.6em 0 0;
+  opacity: 0.7;
+  color: var(--ink);
+}
+
+/* --- Last call: red flashing edges while the rocket is about to leave ------------------------------ */
+.lc-alarm .hud::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 clamp(40px, 10vmin, 120px) rgba(255, 30, 30, 0.75);
+  animation: rm-blink 0.8s steps(2) infinite;
+}
+
+/* Phones: smaller meters (labels dropped), the ring a little higher (clear of the player). */
+@media (max-width: 700px), (max-height: 560px) {
+  .rm-meters {
+    font-size: 0.7rem;
+    gap: 0.35em;
+  }
+  .rm-meters .rm-lbl {
+    display: none;
+  }
+  .gy-ring {
+    top: 36%;
+  }
+}
+@media (max-height: 560px) {
+  .gy-ring {
+    --size: clamp(74px, 20vmin, 110px);
+    top: 42%;
+    left: 70%;
+  }
+}
+
+/* The Quests tile is a 4th tile in the left column: the touch coin counter moves down / along by one. */
+.touch-ui .hud-coins {
+  top: calc(var(--left-top) + var(--tile) * 4.55 + 54px);
+}
+@media (max-height: 560px) {
+  .touch-ui .hud-coins {
+    top: calc(var(--left-top) + var(--tile) * 0.2);
+    left: calc(var(--safe-l) + clamp(8px, 1.5vmin, 22px) + var(--tile) * 4 + 88px);
+  }
+}
+@media (max-width: 700px) and (min-height: 561px) and (max-height: 700px) {
+  .touch-ui .hud-coins {
+    top: calc(var(--left-top) + var(--tile) * 1.2 + 10px);
+  }
+}
