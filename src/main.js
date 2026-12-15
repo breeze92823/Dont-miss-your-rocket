@@ -52,6 +52,14 @@ import { buildCapsule } from './spaceport/capsule.js'
 import { buildSpaceView } from './spaceport/spaceView.js'
 import { buildPlanetSurface } from './spaceport/planet.js'
 import { createJourney } from './spaceport/journey.js'
+// The Canteen + Training Room off the waiting room, your body (stomach / weight / puke), daily quests.
+import { buildRooms } from './spaceport/rooms.js'
+import { createBelly } from './belly.js'
+import { createCanteen } from './canteen.js'
+import { createGym } from './gym.js'
+import { createQuests } from './quests.js'
+import { createPopper } from './hud/pop.js'
+import { LAST_CALL, ROOMS } from './config.js'
 
 // Boot order: Bloxity SDK -> renderer -> Rapier (async wasm) -> airport (curb,
 // terminal, hall), crowd + queue, player body, HUD -> avatar (async) -> the
@@ -65,7 +73,7 @@ let fx = null
 // built inside its box is clipped away (materials clip the box: `clipIntersection`), its colliders there
 // are removed, and the old sliding doors are switched off. The ground slabs below the floor stay.
 function clearWaitingRoom(objs) {
-  const R = LOBBY.room
+  const R = { ...LOBBY.room, x0: ROOMS.clip.x0, x1: ROOMS.clip.x1 } // + the Canteen / Training Room
   const m = 0.3
   const box = [
     new Plane().set({ x: -1, y: 0, z: 0 }, R.x0 - m),
@@ -173,6 +181,7 @@ const secHall = buildSecurityHall(scene, { makeArrow: interior.makeArrow, pillSi
 const gates = buildGates(scene, { makeArrow: interior.makeArrow, pillSign: interior.pillSign })
 bloxity.loadingStep('Building the spaceport')
 const lobby = buildLobby(scene)
+const rooms = buildRooms(scene)
 const site = buildLaunchSite(scene, { fx })
 const capsule = buildCapsule(scene)
 const space = buildSpaceView(scene)
@@ -292,6 +301,98 @@ const journey = createJourney({ scene, hud, fx, store, camera, exitDoor: EXIT_DO
   hud.entryPass(false)
   placePlayer(LOBBY_SPAWN, Math.PI)
 } })
+// Slow motion (the puke, JUST MADE IT): game time runs at k for s real seconds.
+const slow = { k: 1, until: 0 }
+function slowMo(k, s) {
+  slow.k = k
+  slow.until = performance.now() + s * 1000
+}
+const pop = createPopper(hud.root, camera)
+const headOut = new Vector3()
+const headPos = (out = headOut) => {
+  const neck = avatar?.nodes?.Neck1
+  if (!neck || !playerGroup.visible) return null
+  neck.getWorldPosition(out)
+  return out
+}
+const sayMe = (text, s) => crowd.say(owner, text, s)
+const belly = createBelly({
+  scene,
+  fx,
+  hud,
+  store,
+  sayMe,
+  shake: (a, d) => trolls.shake(a, d),
+  slowMo,
+  camera,
+  headPos: () => headPos(),
+  // relayed to everyone in the room (troll 'puke'): "x,y,z,yaw,colour,zeroG"
+  sendPuke: (o) => sendTroll('puke', `${o.x.toFixed(2)},${o.y.toFixed(2)},${o.z.toFixed(2)},${o.yaw.toFixed(2)},${o.c},${o.g}`),
+  journey: () => ({ mode: journey.mode, t: journey.t, capsuleOrigin: capsule.origin }),
+})
+const roomDeps = { scene, rooms, crowd, fx, hud, store, belly, pop, sayMe, shake: (a, d) => trolls.shake(a, d), headPos, confirm: hud.confirm }
+const canteen = createCanteen(roomDeps)
+const gym = createGym(roomDeps)
+createQuests({ hud, store, fx, getPlayer: () => player.renderPosition })
+function remotePuke(text) {
+  const [x, y, z, yaw, c, g] = String(text).split(',')
+  const o = { x: +x, y: +y, z: +z, yaw: +yaw, c, g: +g }
+  if (![o.x, o.y, o.z, o.yaw].every(Number.isFinite)) return
+  if (Math.hypot(o.x - player.position.x, o.z - player.position.z) > 70) return
+  belly.remotePuke(o)
+}
+// Last call: once boarding opens, the rocket leaves without you after LAST_CALL.time s.
+const lastCall = { t: -1, alarm: false, sirenT: 0 }
+function updateLastCall(dt) {
+  if (journey.mode === 'exit') {
+    if (lastCall.t < 0) lastCall.t = LAST_CALL.time
+    lastCall.t -= dt
+    const left = Math.max(0, lastCall.t)
+    hud.planeTimer(`${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, 'ROCKET LEAVES IN')
+    if (left < LAST_CALL.alarm) {
+      if (!lastCall.alarm) {
+        lastCall.alarm = true
+        document.body.classList.add('lc-alarm')
+        hud.headline('LAST CALL!', 'Run to the EXIT door NOW!', 'red', 3)
+      }
+      if ((lastCall.sirenT -= dt) <= 0) {
+        lastCall.sirenT = left < LAST_CALL.close ? 1 : 2
+        sfx('siren', { vol: 0.22 })
+      }
+    }
+    if (lastCall.t <= 0) {
+      // missed it: the rocket goes without you
+      lastCall.t = -1
+      endLastCall()
+      if (seating.active) standUp()
+      gym.stop(true)
+      if (journey.miss()) {
+        hud.headline('YOU MISSED YOUR ROCKET! 🚀💨', `Here's ${LAST_CALL.consolation} coins for the tears. Try again!`, 'red', 5)
+        sfx('wahwah', { vol: 0.55 })
+        store.addCoins(LAST_CALL.consolation)
+      }
+    }
+  } else if (lastCall.t >= 0) {
+    if (journey.mode === 'exitFade' && lastCall.t <= LAST_CALL.close) {
+      // dived through the door in the last seconds
+      slowMo(0.3, 1.2)
+      const p = player.renderPosition
+      hud.headline('JUST MADE IT! 😅', `+${LAST_CALL.bonus} coins`, 'gold', 3)
+      sfx('fanfare')
+      fx.confetti(p.x, p.y + 2, p.z, 60)
+      store.addCoins(LAST_CALL.bonus, { x: p.x, y: p.y + 1.6, z: p.z })
+      store.stat('justMade')
+    }
+    lastCall.t = -1
+    endLastCall()
+  }
+}
+function endLastCall() {
+  lastCall.alarm = false
+  document.body.classList.remove('lc-alarm')
+  hud.planeTimer(null)
+}
+
 // The shopkeeper behind the Store counter and the hammer pedestal (walk up to them).
 const shopkeeper = crowd.add({ x: lobby.shop.x, z: lobby.shop.z, y: AIRPORT.walkY, yaw: lobby.shop.yaw, mode: 'type', bag: null, hat: true, shirt: '#7a3fe0', arms: '#7a3fe0', pants: '#2a1a55', hatColor: '#ff4fd8', name: 'shop' })
 const near = { shop: false, hammer: false }
@@ -408,7 +509,7 @@ function sabotaged({ from, text }) {
 }
 const lineSources = [queue, security, boarding]
 let idleToast = false
-onTrolled((m) => (m.id === 'sabotage' ? sabotaged(m) : tools.receive(m)))
+onTrolled((m) => (m.id === 'puke' ? remotePuke(m.text) : m.id === 'sabotage' ? sabotaged(m) : tools.receive(m)))
 initNet()
 
 function onAction(name, arg) {
@@ -792,7 +893,9 @@ let readySince = 0
 
 let simTime = 0
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.1)
+  let dt = Math.min(clock.getDelta(), 0.1)
+  if (slow.k < 1 && performance.now() < slow.until) dt *= slow.k
+  else slow.k = 1
   if (!adBreak) tick(dt) // Bloxity ad break: the game pauses
 })
 
@@ -836,26 +939,41 @@ function tick(dt, draw = true) {
       playerGroup.position.set(bp.x, bp.y, bp.z)
       playerGroup.rotation.x = bp.rx
     }
+    // riding the centrifuge pod (gym.js)
+    const gp = gym.bodyPose()
+    if (gp) {
+      playerGroup.position.set(gp.x, gp.y, gp.z)
+      playerGroup.rotation.y = gp.ry
+    }
+    // slipped in a puddle: on your back (belly.js)
+    if (!bp && !gp && belly.look.tilt) playerGroup.rotation.x = belly.look.tilt
     owner.speed = Math.hypot(player.velocity.x, player.velocity.z)
     animIn.grounded = player.grounded
     animIn.speed = owner.speed
     animIn.verticalVelocity = player.velocity.y
     animIn.overlay = null
     animIn.overlayWeight = 0
-    // standing photo poses / peekaboo in the aisle (flight.js)
-    const sp = flight.standPose()
+    // standing photo poses / peekaboo in the aisle (flight.js); training poses + the treadmill run (gym.js)
+    const sp = flight.standPose() ?? gym.pose()
     if (sp) {
       animIn.overlay = sp
       animIn.overlayWeight = 1
     }
+    const ga = gym.anim()
+    if (ga) {
+      animIn.speed = ga.speed
+      animIn.grounded = true
+    }
   }
+  // a full belly / weight: rounder, with a jiggle (belly.js)
+  playerGroup.scale.set(belly.look.sx, belly.look.sy, belly.look.sx)
   owner.x = playerGroup.position.x
   owner.y = playerGroup.position.y
   owner.z = playerGroup.position.z
   owner.facing = playerGroup.rotation.y
   owner.indoor = indoor > 0.5
   if (seated && !(cutscene && !cutscene.done)) {
-    animIn.overlay = flight.pose() ?? SIT // eating, drinking, tugging the seatbelt on board
+    animIn.overlay = canteen.pose() ?? gym.pose() ?? flight.pose() ?? SIT // eating (canteen / on board), the G-chair, the seatbelt
     animIn.overlayWeight = 1
     animIn.speed = 0
     animIn.grounded = true
@@ -907,7 +1025,7 @@ function tick(dt, draw = true) {
     jobs.update(dt) // Be Security / Be Pilot (before the camera: the jet moves; before tools: they may pin passengers)
     // Camera: a gate / flight cutscene drives it; otherwise the chase cam, blended in after a cutscene.
     journey.update(dt)
-    const directed = jobs.camera(camera) || boarding.camera(camera) || journey.camera(camera) || flight.camera(camera, dt)
+    const directed = jobs.camera(camera) || boarding.camera(camera) || journey.camera(camera) || flight.camera(camera, dt) || canteen.camera(camera, dt)
     if (directed) {
       wasDirected = true
       updateCamera(chaseCam, dt)
@@ -940,13 +1058,17 @@ function tick(dt, draw = true) {
     if (!journey.active() || journey.inLobby()) {
       lobbyInteractions()
       lobbySeats()
+      canteen.update(dt)
+      gym.update(dt)
     }
+    belly.update(dt, { show: canteen.inside || gym.inside })
+    updateLastCall(dt)
     alienScan(dt)
     refreshBoards(dt)
     store.addPlay(dt / 60)
     const sp = flight.active || journey.active() ? { prompt: null, hint: null } : boarding.prompts() ?? (queue.mode === 'checked' ? security.prompts() : null)
     if (sp) setPrompt(seated ? null : sp.prompt)
-    else if (!free) setPrompt(null)
+    else if (!free || canteen.inside || gym.inside) setPrompt(null)
     else setPrompt('Line up for the rocket!')
     hud.hint(sp?.hint ?? null)
     // Skipping a step (security before check-in, the lanes before your turn, the gates before security)
@@ -1013,5 +1135,5 @@ if (import.meta.env.DEV) {
     for (let k = 0; k < seconds / step - 1; k++) tick(step, false)
     tick(step, true)
   }
-  window.__game = { journey, lobby, site, capsule, space, planetSurface, music, advance, remote, player, scene, renderer, camera, postfx, bodies: bodyCount, toggleMode, teleport, queue, security, crowd, store, hud, powers, tools, jobs, trolls, net, boarding, flight, gates, cabin, city, guards, seating, standUp, setCameraYaw, get cutscene() { return cutscene } }
+  window.__game = { belly, canteen, gym, rooms, slowMo, journey, lobby, site, capsule, space, planetSurface, music, advance, remote, player, scene, renderer, camera, postfx, bodies: bodyCount, toggleMode, teleport, queue, security, crowd, store, hud, powers, tools, jobs, trolls, net, boarding, flight, gates, cabin, city, guards, seating, standUp, setCameraYaw, get cutscene() { return cutscene } }
 }

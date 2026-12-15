@@ -1013,6 +1013,13 @@ export const AWARDS = [
   { id: 'legend', name: 'Legend of the Stars', desc: 'Land on a LEGENDARY planet.', stat: 'best', goal: 4, coins: 1500 },
   { id: 'sabotage', name: 'Banana Bandit', desc: 'Sabotage the line 3 times.', stat: 'sabotages', goal: 3, coins: 80 },
   { id: 'rich', name: 'Space Tycoon', desc: 'Earn 5,000 coins in total.', stat: 'coinsEarned', goal: 5000, coins: 400 },
+  { id: 'foodie', name: 'Foodie', desc: 'Finish 25 dishes in the Canteen.', stat: 'dishes', goal: 25, coins: 200 },
+  { id: 'volcano', name: 'Volcano', desc: 'Throw up 10 times.', stat: 'pukes', goal: 10, coins: 250 },
+  { id: 'spaceSick', name: 'Space Sick', desc: 'Throw up in zero gravity.', stat: 'rocketPukes', goal: 1, coins: 300 },
+  { id: 'ironStomach', name: 'Iron Stomach', desc: 'Win 3 eating contests.', stat: 'contestWins', goal: 3, coins: 400 },
+  { id: 'gymRat', name: 'Gym Rat', desc: 'Do 500 reps in the Training Room.', stat: 'reps', goal: 500, coins: 300 },
+  { id: 'buff', name: 'Absolute Unit', desc: 'Reach 800 strength.', stat: 'strength', goal: 800, coins: 600 },
+  { id: 'justMade', name: 'Just Made It!', desc: 'Board your rocket with under 10 s to spare.', stat: 'justMade', goal: 1, coins: 150 },
 ]
 
 // --- Shop window (hud/windows.js): Passes / Trolls / Jobs, every price in coins -----------------------
@@ -1139,3 +1146,143 @@ export const EMOTES = {
   blendIn: 0.12, // s
   stopSpeed: 0.6, // m/s of movement that cancels an emote
 }
+
+// --- Canteen + Training Room + belly (spaceport/rooms.js, belly.js, canteen.js, gym.js, quests.js) -----
+// Two rooms off the waiting room's side walls (doorways at LOBBY.room x +-15, z ROOMS.door.z): the
+// CANTEEN to the west, the TRAINING ROOM to the east. Every price is in coins, never premium currency.
+export const ROOMS = {
+  door: { z: 3.6, half: 1.7, h: 3.9 }, // doorways in the waiting room's west / east walls
+  clip: { x0: -42, x1: 42 }, // main.js clears the old curb inside this x span (z = the waiting room's)
+  canteen: { x0: -41, x1: -15.3, z0: -11.6, z1: 8, h: 8, floor: '#ffe7c2', wall: '#ff9f6b', band: '#e0563a', trim: '#ffd25a' },
+  gym: { x0: 15.3, x1: 41, z0: -11.6, z1: 8, h: 8, floor: '#3a3f58', wall: '#5ad1ff', band: '#2b3cff', trim: '#ffd21f' },
+}
+
+// The stomach (belly.js): 0 empty .. 1 full; past 1 you throw up. Weight builds from overeating and
+// burns off with training; both make your body visibly rounder (a springy jiggle on every bite).
+export const BELLY = {
+  digest: 0.01, // stomach per s
+  zones: { stuffed: 0.62, danger: 0.86 }, // stuffed = bonus coins per bite, danger = warnings
+  stuffedBonus: 1.5, // coin multiplier for bites while stuffed (greedy pays... until it doesn't)
+  warnEvery: 1.6, // s between gurgles in the danger zone
+  pukeAt: 1.0,
+  pukeEmpty: 0.25, // stomach left after throwing up
+  weightGain: 0.35, // weight per unit of food eaten past the stuffed line
+  weightLoss: 0.004, // weight per s while resting
+  look: { belly: 0.22, weight: 0.38, jiggle: 0.12 }, // body width added at a full stomach / max weight
+  puddle: { life: 30, r: 1.05, slip: 1.3, max: 12 }, // s, m, s stunned; pooled
+  slowMo: { k: 0.3, s: 1.1 }, // the vomit moment
+  rocket: { nauseaPerShake: 0.35, threshold: 0.55, zeroGAfter: 17, blobs: 48, blobLife: 14 }, // in the rocket
+  dizzy: { invert: 7 }, // s of inverted controls after the centrifuge
+  colors: [
+    { id: 'classic', name: 'Classic Green', cols: ['#9acd32', '#c6d84a', '#6b8e23'], price: 0 },
+    { id: 'berry', name: 'Berry Blast', cols: ['#c03a8a', '#ff6ac1', '#7a1f5a'], price: 300 },
+    { id: 'choco', name: 'Chocolate River', cols: ['#6b3a1f', '#a0662f', '#3d1f0f'], price: 450 },
+    { id: 'galaxy', name: 'Galaxy Goo', cols: ['#5b4bff', '#29e6ff', '#ff4fd8'], price: 900, glow: true },
+    { id: 'gold', name: 'Liquid Gold', cols: ['#ffd84a', '#fff1a8', '#e0a72e'], price: 1500, glow: true },
+    { id: 'rainbow', name: 'RAINBOW PUKE', cols: ['#ff4f6d', '#ffd84a', '#7cff6b', '#4fd6ff', '#c77dff'], price: 2500, glow: true },
+  ],
+}
+
+// Canteen (canteen.js). Dishes are airport/food.js models (`model`), eaten bite by bite at a table.
+// fill = stomach per bite; rarity common | rare | epic | legendary (legendary dishes glow + a choir).
+export const CANTEEN = {
+  stations: [
+    { id: 'grill', name: 'GRILL', x: -36, z: -8.4, color: '#ff5a3a' },
+    { id: 'kitchen', name: 'KITCHEN', x: -28.2, z: -8.4, color: '#ffb02e' },
+    { id: 'sweets', name: 'SWEETS', x: -20.4, z: -8.4, color: '#ff6ac1' },
+  ],
+  drinks: { x: -39.2, z: -1.5, color: '#29b6ff' }, // soda fountain on the west wall
+  pukeOMatic: { x: -39.2, z: 5.2 }, // puke colour vending machine
+  contest: { x: -28, z: 5.6, seats: 4, fee: 25, time: 20, prize: [250, 120, 60], bites: 40 }, // stage along the south wall
+  tables: [[-34.5, -2.4], [-27.5, -2.4], [-20.5, -2.4], [-34.5, 1.6], [-20.5, 1.6]],
+  stoolR: 1.15, // stools round each table
+  biteCoins: 1, // per bite (x stuffedBonus while stuffed)
+  streakWindow: 0.9, // s between bites to keep a streak (pitch climbs)
+  rarities: {
+    common: { color: '#d9dee6', coins: 0 },
+    rare: { color: '#4fb8ff', coins: 10 },
+    epic: { color: '#c77dff', coins: 30 },
+    legendary: { color: '#ffd84a', coins: 80 },
+  },
+  menu: [
+    { id: 'burger', station: 'grill', name: 'Mega Burger', model: 'burger', price: 20, bites: 5, fill: 0.09, sound: 'chew', crumbs: ['#e3a04a', '#7ac943', '#d2412a'], rarity: 'common', buff: 'strong' },
+    { id: 'steak', station: 'grill', name: 'Astro Steak', model: 'steak', price: 60, bites: 6, fill: 0.08, sound: 'chew', crumbs: ['#7a3a22', '#f4ecd8'], rarity: 'rare', buff: 'strong' },
+    { id: 'chicken', station: 'grill', name: 'Rocket Wings', model: 'chicken', price: 30, bites: 5, fill: 0.08, sound: 'crunch', crumbs: ['#c9773a', '#f4ecd8'], rarity: 'common', buff: 'stamina' },
+    { id: 'wagyu', station: 'grill', name: 'Meteor Wagyu', model: 'wagyu', price: 220, bites: 6, fill: 0.07, sound: 'chew', crumbs: ['#8a3a26', '#ffd27a'], rarity: 'legendary', buff: 'golden' },
+    { id: 'pasta', station: 'kitchen', name: 'Nebula Noodles', model: 'pasta', price: 20, bites: 5, fill: 0.08, sound: 'slurp', crumbs: ['#f1c75a', '#d2412a'], rarity: 'common', buff: 'stamina' },
+    { id: 'curry', station: 'kitchen', name: 'Volcano Curry', model: 'curry', price: 45, bites: 5, fill: 0.09, sound: 'chew', crumbs: ['#e0812a', '#ffffff'], rarity: 'rare', buff: 'spicy' },
+    { id: 'sushi', station: 'kitchen', name: 'Orbit Sushi', model: 'sushi', price: 90, bites: 6, fill: 0.05, sound: 'chew', crumbs: ['#ff8a6a', '#ffffff'], rarity: 'epic', buff: 'speed' },
+    { id: 'lobster', station: 'kitchen', name: 'Cosmic Lobster', model: 'lobster', price: 180, bites: 6, fill: 0.06, sound: 'crunch', crumbs: ['#ff5a3a', '#ffe08a'], rarity: 'legendary', buff: 'golden' },
+    { id: 'cookie', station: 'sweets', name: 'Comet Cookie', model: 'cookie', price: 10, bites: 3, fill: 0.05, sound: 'crunch', crumbs: ['#c98a4a', '#4a2a14'], rarity: 'common', buff: 'happy' },
+    { id: 'cheesecake', station: 'sweets', name: 'Moon Cheesecake', model: 'cheesecake', price: 35, bites: 3, fill: 0.07, sound: 'creamy', crumbs: ['#fff3d6', '#e8434f'], rarity: 'rare', buff: 'happy' },
+    { id: 'lavacake', station: 'sweets', name: 'Lava Planet Cake', model: 'lavacake', price: 70, bites: 4, fill: 0.08, sound: 'creamy', crumbs: ['#4a2414', '#ffffff'], rarity: 'epic', buff: 'spicy' },
+    { id: 'sundae', station: 'sweets', name: 'Supernova Sundae', model: 'sundae', price: 130, bites: 5, fill: 0.08, sound: 'creamy', crumbs: ['#ffd6e8', '#ffffff', '#ff4a6a'], rarity: 'legendary', buff: 'cold' },
+    // the soda fountain
+    { id: 'cola', station: 'drinks', name: 'Rocket Soda', model: 'cola', price: 12, bites: 3, fill: 0.06, sound: 'fizzy', crumbs: ['#5a2a14'], rarity: 'common', buff: 'soda' },
+    { id: 'water', station: 'drinks', name: 'Cool Water', model: 'juice', tint: '#bfe9ff', price: 5, bites: 3, fill: -0.12, sound: 'sip', crumbs: ['#bfe9ff'], rarity: 'common', buff: 'calm' },
+    { id: 'smoothie', station: 'drinks', name: 'Space Smoothie', model: 'smoothie', price: 25, bites: 3, fill: 0.05, sound: 'slurp', crumbs: ['#c03a8a'], rarity: 'rare', buff: 'stamina' },
+    { id: 'astro', station: 'drinks', name: 'Astronaut Food Pack', model: 'mocktail', price: 60, bites: 3, fill: 0.02, sound: 'fizzy', crumbs: ['#ff7a3a'], rarity: 'epic', buff: 'astro' },
+  ],
+  // Chef's Special: one dish a day (by date) at half price with the epic glow.
+  special: { discount: 0.5 },
+  // What a finished dish does (on top of the stomach): s = how long.
+  buffs: {
+    strong: { s: 40, gym: 1.5, toast: 'POWER MEAL! Training gains x1.5!' },
+    stamina: { s: 0, stamina: 0.6, toast: 'Energy refilled! Back to the gym!' },
+    speed: { s: 40, speed: 1.15, toast: 'Light and fast! You walk faster.' },
+    spicy: { s: 15, speed: 1.1, fire: true, toast: 'SPICY! You breathe fire!' },
+    golden: { s: 45, speed: 1.12, gym: 2, gold: true, toast: 'LEGENDARY! Golden sparkle + x2 training!' },
+    happy: { s: 25, hearts: true, toast: 'Sweet! Hearts float around you.' },
+    cold: { s: 12, speed: 0.9, frost: true, toast: 'BRAIN FREEZE! Brrr!' },
+    soda: { s: 35, speed: 1.2, jump: 1.2, burps: true, toast: 'SUGAR RUSH! Faster... *BURP*' },
+    calm: { s: 0, toast: 'Ahh, refreshing. Your tummy settles down.' },
+    astro: { s: 240, astro: true, toast: 'Astronaut food! No space sickness in the rocket.' },
+  },
+}
+
+// Training Room (gym.js). Each station is a timing game: tap (E / click / TRAIN) as the shrinking ring
+// hits the target. Perfect = x2 and builds the combo; a miss breaks it. Reps cost stamina (food refills it).
+export const GYM = {
+  stamina: { max: 1, regen: 0.025, rep: 0.045, tired: 0.12, slow: 0.7 }, // per s / per rep; under `tired` = exhausted
+  ring: { period: 1.05, perfect: 0.09, good: 0.2, speedUp: 0.03, minPeriod: 0.55 }, // s per ring, hit windows (fraction)
+  strengthSpeed: 0.0015, // walk speed per strength level (capped)
+  strengthCap: 0.15,
+  burn: 0.012, // weight burned per rep
+  comboCoins: 5, // every 10 combo
+  levels: [0, 25, 75, 160, 300, 500, 800, 1200, 1800, 2600, 3600], // strength needed per level (title on the scanner)
+  titles: ['Noodle Arms', 'Rookie', 'Cadet', 'Spacewalker', 'Iron Pilot', 'Rocket Lifter', 'Moon Crusher', 'Star Titan', 'Galaxy Hulk', 'Cosmic Legend', 'UNIVERSE BOSS'],
+  stations: [
+    { id: 'dumbbell', name: 'Dumbbells', verb: 'LIFT', x: 19.5, z: -7.8, price: 0, gain: 1, icon: '🏋️' },
+    { id: 'treadmill', name: 'Treadmill', verb: 'RUN', x: 25.6, z: -7.8, price: 300, gain: 2, icon: '🏃', fling: 3 },
+    { id: 'bag', name: 'Punching Bag', verb: 'PUNCH', x: 31.8, z: -7.8, price: 650, gain: 3, icon: '🥊' },
+    { id: 'centrifuge', name: 'Centrifuge', verb: 'SPIN', x: 33.0, z: 4.4, price: 1200, gain: 5, icon: '🌀', dizzy: true },
+    { id: 'gchair', name: 'G-Force Chair', verb: 'HOLD', x: 25.6, z: 4.6, price: 2000, gain: 7, icon: '💺' },
+    { id: 'rocketmill', name: 'Rocket Engine Treadmill', verb: 'BOOST', x: 19.5, z: 2.6, price: 5000, gain: 12, icon: '🚀', legendary: true },
+  ],
+  scanner: { x: 38.6, z: -4.6 }, // body scanner + trophy wall on the east wall
+  rival: { x: 39.0, z: -0.5, name: 'Brick', fee: 20, prize: 120, mash: 0.065, botBase: 0.55, botPerLevel: 0.06 }, // arm wrestling
+}
+
+// Daily quests (quests.js): 3 picked per day from the pool, coins on completion.
+export const QUESTS = {
+  perDay: 3,
+  pool: [
+    { id: 'bites30', text: 'Take 30 bites in the Canteen', stat: 'bites', goal: 30, coins: 60 },
+    { id: 'dishes5', text: 'Finish 5 dishes', stat: 'dishes', goal: 5, coins: 70 },
+    { id: 'legend1', text: 'Eat a LEGENDARY dish', stat: 'legendDishes', goal: 1, coins: 120 },
+    { id: 'puke1', text: 'Eat until you throw up', stat: 'pukes', goal: 1, coins: 80 },
+    { id: 'rocketPuke', text: 'Throw up in zero gravity', stat: 'rocketPukes', goal: 1, coins: 200 },
+    { id: 'reps100', text: 'Do 100 reps in the Training Room', stat: 'reps', goal: 100, coins: 90 },
+    { id: 'perfect20', text: 'Land 20 PERFECT reps', stat: 'perfects', goal: 20, coins: 80 },
+    { id: 'combo15', text: 'Reach a 15x combo', stat: 'bestCombo', goal: 15, coins: 100, max: true },
+    { id: 'contest', text: 'Win an eating contest', stat: 'contestWins', goal: 1, coins: 150 },
+    { id: 'wrestle', text: 'Beat Brick at arm wrestling', stat: 'wrestleWins', goal: 1, coins: 150 },
+    { id: 'launch2', text: 'Launch 2 rockets', stat: 'launches', goal: 2, coins: 120 },
+    { id: 'slip3', text: 'Slip on 3 puddles', stat: 'slips', goal: 3, coins: 60 },
+    { id: 'justMade', text: 'Board with under 10 s to spare', stat: 'justMade', goal: 1, coins: 150 },
+  ],
+}
+
+// Last call (main.js lastCall): once boarding opens, the rocket leaves without you after `time` s.
+// Boarding in the final `close` s = JUST MADE IT (slow motion, bonus). Missing it = a consolation prize.
+export const LAST_CALL = { time: 90, alarm: 20, close: 10, bonus: 100, consolation: 25 }

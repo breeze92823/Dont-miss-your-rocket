@@ -19,6 +19,8 @@ export const player = {
   dims: { ...PLAYER_DIMS },
   frozen: false, // cutscene: the body ignores input and stays put
   boost: { speed: 1, jump: 1 },
+  mods: { speed: 1, jump: 1 }, // Canteen / Training Room (belly.js): strength, weight, food buffs, exhaustion
+  invert: false, // dizzy after the centrifuge: left is right, forward is back
   killY: null, // override of PHYSICS.killY (a planet curves far below y 0)
   respawnAt: null, // { x, y, z, yaw } override of SPAWN for falls / Respawn (the planet's landing pad)
   gravityK: 1, // planet gravity (spaceport/journey.js): 0.35 on the moon = floaty jumps
@@ -110,9 +112,10 @@ function step(dt) {
   const mv = inputState.move
   let len = Math.hypot(mv.x, mv.z)
   const scale = len > 1 ? 1 / len : 1
-  let wishX = (fwdX * mv.z + rightX * mv.x) * scale
-  let wishZ = (fwdZ * mv.z + rightZ * mv.x) * scale
-  let speed = (inputState.sprint && !player.tired ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed) * player.boost.speed
+  const inv = player.invert ? -1 : 1
+  let wishX = (fwdX * mv.z + rightX * mv.x) * scale * inv
+  let wishZ = (fwdZ * mv.z + rightZ * mv.x) * scale * inv
+  let speed = (inputState.sprint && !player.tired ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed) * player.boost.speed * player.mods.speed
   const stunned = player.stun > 0
   if (stunned) player.stun = Math.max(0, player.stun - dt)
   if (player.frozen || stunned) {
@@ -143,7 +146,7 @@ function step(dt) {
   sinceGrounded = player.grounded ? 0 : sinceGrounded + dt
   let jumped = false
   if (jumpQueued > 0 && sinceGrounded <= PHYSICS.coyoteTime) {
-    player.velocity.y = PHYSICS.jumpSpeed * player.boost.jump
+    player.velocity.y = PHYSICS.jumpSpeed * player.boost.jump * player.mods.jump
     jumpQueued = 0
     sinceGrounded = PHYSICS.coyoteTime + 1
     jumped = true

@@ -31,7 +31,7 @@ import {
   BackSide,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { AIRPORT, QUEUE } from '../config.js'
+import { AIRPORT, QUEUE, ROOMS } from '../config.js'
 import { bake } from '../bake.js'
 import { lathe, nonIndexed, pole, rbox, ring, roundSlab } from '../detail.js'
 import { fontReady, glow, neon, solidBox, solidPole, std } from '../propkit.js'
@@ -721,8 +721,15 @@ export function buildLobby(scene) {
   // Ceiling (faces down).
   add(S, tiled(RW, RD, 3).rotateX(Math.PI / 2), M.ceiling, rcx, rTop - 0.02, rcz)
   // Cladding on the four walls (the north one around the doorway).
-  roomQuad(M.skin, 'W', R.z0, R.z1, Y, rTop, ro, 4, H.height)
-  roomQuad(M.skin, 'E', R.z0, R.z1, Y, rTop, ro, 4, H.height)
+  // West / east walls: a doorway each (ROOMS.door) into the Canteen / the Training Room.
+  const SD = ROOMS.door
+  const sd0 = SD.z - SD.half
+  const sd1 = SD.z + SD.half
+  for (const w of ['W', 'E']) {
+    roomQuad(M.skin, w, R.z0, sd0, Y, rTop, ro, 4, H.height)
+    roomQuad(M.skin, w, sd1, R.z1, Y, rTop, ro, 4, H.height)
+    roomQuad(M.skin, w, sd0, sd1, Y + SD.h, rTop, ro, 4, H.height)
+  }
   roomQuad(M.skin, 'S', R.x0, R.x1, Y, rTop, ro, 4, H.height)
   roomQuad(M.skin, 'N', R.x0, -dHalf, Y, rTop, ro, 4, H.height)
   roomQuad(M.skin, 'N', dHalf, R.x1, Y, rTop, ro, 4, H.height)
@@ -733,8 +740,20 @@ export function buildLobby(scene) {
     add(S, new BoxGeometry(w, h, d), M.outer, x, y, z)
     solidBox(w / 2, h / 2, d / 2, x, y, z)
   }
-  shell(T, rTop + T, RD + 2 * T, R.x0 - T / 2, (rTop + T) / 2, rcz)
-  shell(T, rTop + T, RD + 2 * T, R.x1 + T / 2, (rTop + T) / 2, rcz)
+  for (const x of [R.x0 - T / 2, R.x1 + T / 2]) {
+    const lo = sd0 - (R.z0 - T)
+    const hi = R.z1 + T - sd1
+    shell(T, rTop + T, lo, x, (rTop + T) / 2, R.z0 - T + lo / 2)
+    shell(T, rTop + T, hi, x, (rTop + T) / 2, sd1 + hi / 2)
+    shell(T, rTop + T - SD.h - Y, sd1 - sd0, x, (rTop + T + SD.h + Y) / 2, SD.z)
+    // door jambs + lintel in the blue frame colour
+    for (const z of [sd0 - 0.25, sd1 + 0.25]) {
+      add(S, rbox(0.7, SD.h + 0.5, 0.5, 0.06, 1), M.pillar, x, Y + (SD.h + 0.5) / 2, z)
+      solidBox(0.35, (SD.h + 0.5) / 2, 0.25, x, Y + (SD.h + 0.5) / 2, z)
+    }
+    add(S, rbox(0.7, 0.5, sd1 - sd0 + 1, 0.06, 1), M.pillar, x, Y + SD.h + 0.25, SD.z)
+    add(S, new BoxGeometry(0.7, 0.03, sd1 - sd0), M.pillar, x, Y + 0.015, SD.z) // threshold
+  }
   shell(RW, rTop + T, T, rcx, (rTop + T) / 2, R.z1 + T / 2)
   shell(RW + 2 * T, T, RD + T, rcx, rTop + T / 2, rcz + T / 2)
   // Door frame through the wall (hall skin at z0 - frontOff .. room skin at z0 + 0.05).
