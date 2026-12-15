@@ -33,14 +33,24 @@ const OVERLAYS = { sit: SIT, tpose: TPOSE, ko: KO }
 const suitcaseColor = (id) => (SUITCASES.find((s) => s.id === id) ?? SUITCASES[0]).color
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
+// The rocket (capsule.js): every trip's passenger deck sits at the same spot, so a real passenger in
+// their own rocket is drawn in yours. It only has capsule.seats.length launch seats, so at most that many
+// passengers (you included) are shown inside; seated ones each get a seat of their own (the one they
+// sit in when it's free, else the next free one), and your own seat is never given away.
 // me: () => { zone, dest } of the local player (who to show in the cabin / city).
-export function createRemotePassengers({ scene, crowd, me }) {
+// capsule: the rocket deck; myRocket: () => null (not inside) or { seat } (your launch seat id, 0 = none).
+export function createRemotePassengers({ scene, crowd, me, capsule = null, myRocket = () => null }) {
   const people = new Map() // sessionId -> passenger
   const lines = { checkin: [], security: [], boarding: [] }
   const holds = new Set()
   let roomRef = null
   let clock = 0
   let airportCount = 0
+  // Rocket seating, rebuilt every frame: seat id -> passenger drawn in it, and who is shown inside.
+  const rocketSeats = new Map()
+  const rocketShown = new Set()
+  const rocketList = []
+  const ROCKET_HIP = 0.82 // a seated avatar's feet below the cushion top (seating.js: HIP - 0.08)
 
   function sameScene(s, mine) {
     if (s.zone !== mine.zone) return false
@@ -48,7 +58,8 @@ export function createRemotePassengers({ scene, crowd, me }) {
   }
   // Name tag text: in the cabin it adds where they're flying to ("Bob · Tokyo").
   function tagText(s) {
-    const to = s.zone === 'cabin' ? DESTINATIONS[s.dest]?.name : ''
+    const rocket = capsule && Math.abs(s.y - capsule.origin.y) < 15 // the rocket's planet is a surprise: no destination
+    const to = s.zone === 'cabin' && !rocket ? DESTINATIONS[s.dest]?.name : ''
     return `${s.vip ? '★ ' : ''}${s.username || 'Passenger'}${to ? ` · ${to}` : ''}${s.away ? ' (away)' : s.idle ? ' (idle)' : ''}`
   }
 
@@ -220,6 +231,60 @@ export function createRemotePassengers({ scene, crowd, me }) {
     }
   }
 
+  // Is this passenger on the rocket's deck (their own trip's copy of it)?
+  function inRocket(p) {
+    if (!capsule || p.state.zone !== 'cabin') return false
+    const o = capsule.origin
+    return Math.abs(p.y - o.y) < 15 && Math.hypot(p.x - o.x, p.z - o.z) < capsule.radius + 1.5
+  }
+  const nearestSeat = (p) => {
+    let best = null
+    let bd = 1.6
+    for (const q of capsule.seats) {
+      const d = Math.hypot(p.x - q.seat.x, p.z - q.seat.z)
+      if (d < bd) {
+        bd = d
+        best = q
+      }
+    }
+    return best
+  }
+  // Who is shown in the rocket (at most one per seat, you included) and which seat each sitter gets.
+  function seatRocket(mineIn) {
+    rocketSeats.clear()
+    rocketShown.clear()
+    if (!capsule) return
+    const seats = capsule.seats
+    let room = seats.length - (mineIn ? 1 : 0)
+    const taken = new Set()
+    if (mineIn?.seat) taken.add(mineIn.seat)
+    // seated passengers first, then the rest; stable order (session id) so nobody flickers
+    rocketList.sort((a, b) => (b.state.anim === 'sit') - (a.state.anim === 'sit') || (a.sid < b.sid ? -1 : a.sid > b.sid ? 1 : 0))
+    for (const p of rocketList) {
+      if (room <= 0) break
+      room--
+      rocketShown.add(p)
+      if (p.state.anim !== 'sit') continue
+      const want = nearestSeat(p)
+      let pick = null
+      if (want && !taken.has(want.id)) pick = want
+      else {
+        const start = want ? seats.indexOf(want) : 0
+        for (let k = 1; k <= seats.length && !pick; k++) {
+          const q = seats[(start + k) % seats.length]
+          if (!taken.has(q.id)) pick = q
+        }
+      }
+      if (!pick) continue
+      taken.add(pick.id)
+      rocketSeats.set(pick.id, p)
+      p.x = pick.seat.x
+      p.y = pick.seat.y - ROCKET_HIP
+      p.z = pick.seat.z
+      p.yaw = pick.seat.yaw
+    }
+  }
+
   const camPos = new Vector3()
   const order = []
   const animIn = { grounded: true, speed: 0, verticalVelocity: 0, turn: 0, overlay: null, overlayWeight: 0 }
@@ -313,11 +378,18 @@ export function createRemotePassengers({ scene, crowd, me }) {
       holds.clear()
       airportCount = 0
       order.length = 0
+      rocketList.length = 0
       for (const p of people.values()) {
         interpolate(p)
+        if (inRocket(p)) rocketList.push(p)
+      }
+      const mineIn = myRocket()
+      seatRocket(mineIn)
+      for (const p of people.values()) {
         const s = p.state
         if (s.zone === 'airport') airportCount++
-        const here = sameScene(s, mine)
+        // the rocket holds one passenger per seat: the rest of a full rocket aren't drawn
+        const here = sameScene(s, mine) && (!rocketList.includes(p) || rocketShown.has(p))
         p.shown = here
         if (!here) {
           hide(p)
@@ -357,6 +429,8 @@ export function createRemotePassengers({ scene, crowd, me }) {
     // Share of the usual bot passengers that should still arrive (1 = all, 0 = none).
     botShare: () => (PASSENGERS.bots ? Math.max(0, 1 - airportCount / Math.max(1, PASSENGERS.fullAt)) : 0),
     count: () => people.size,
+    // Is a real passenger drawn in this rocket launch seat (by id)? (you can't sit on them)
+    rocketSeatTaken: (id) => rocketSeats.has(id),
     // Is a real passenger sitting in this cabin seat? (their latest reported pose, any destination)
     seatTaken(seat) {
       for (const p of people.values()) {
