@@ -185,7 +185,8 @@ const cabin = buildCabin(scene)
 const city = createCity(scene)
 const crowd = createCrowd(scene, 190)
 // The other real players: fellow passengers sharing the lines (staff stay bots).
-const remote = createRemotePassengers({ scene, crowd, me: () => myScene() })
+// in the rocket: your launch seat stays yours, and the deck shows at most one passenger per seat
+const remote = createRemotePassengers({ scene, crowd, me: () => myScene(), capsule, myRocket: () => (journey?.active() && journey.zone() === 'cabin' ? { seat: journey.seat } : null) })
 createPlayerBody()
 syncYawToPlayer()
 
@@ -282,7 +283,7 @@ function othersAhead() {
   for (const a of ahead) if (Math.abs(a.x - site.pad.x) < 2.5 && a.z < player.position.z - 0.5 && a.z > -140) n++
   return Math.min(n, 30)
 }
-const journey = createJourney({ scene, hud, fx, store, camera, exitDoor: EXIT_DOOR, exitMarker, othersAhead, shake: (a, d) => trolls.shake(a, d), music, capsule, space, planet: planetSurface, site, lighting, getPlayerName: () => playerName(), onHome: () => {
+const journey = createJourney({ scene, hud, fx, store, camera, exitDoor: EXIT_DOOR, exitMarker, othersAhead, seatBusy: (id) => remote.rocketSeatTaken(id), shake: (a, d) => trolls.shake(a, d), music, capsule, space, planet: planetSurface, site, lighting, getPlayerName: () => playerName(), onHome: () => {
   queue.resetTrip()
   boarding.reset()
   security.reset()

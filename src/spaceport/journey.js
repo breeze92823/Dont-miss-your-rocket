@@ -59,7 +59,7 @@ const FLIGHT_STEPS = [
 ]
 const FLIGHT_END = 93
 
-export function createJourney({ scene, hud, fx, store, camera, shake, music, capsule, space, planet, site, lighting, getPlayerName, onHome, onLaunch, exitDoor = null, exitMarker = null, othersAhead = () => 0 }) {
+export function createJourney({ scene, hud, fx, store, camera, shake, music, capsule, space, planet, site, lighting, getPlayerName, onHome, onLaunch, exitDoor = null, exitMarker = null, othersAhead = () => 0, seatBusy = () => false }) {
   const st = {
     mode: 'off',
     t: 0,
@@ -624,6 +624,7 @@ export function createJourney({ scene, hud, fx, store, camera, shake, music, cap
       if (!seating.active && seating.cooldown <= 0) {
         const pp = player.position
         for (const s of capsule.seats) {
+          if (seatBusy(s.id)) continue // a real passenger sits there
           if (Math.hypot(pp.x - s.seat.x, pp.z - s.seat.z) < 0.85) {
             sit(s.seat, s.stand, { cam: seatCam(s) })
             st.seat = s.id
@@ -677,6 +678,10 @@ export function createJourney({ scene, hud, fx, store, camera, shake, music, cap
     },
     get dest() {
       return st.dest
+    },
+    // your launch seat id in the rocket (the assigned one, or the one you sat in)
+    get seat() {
+      return st.seat
     },
     // Free roam inside the rocket / on the planet (for presence, Reset Avatar, lines).
     zone() {
